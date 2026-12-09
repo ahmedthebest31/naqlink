@@ -1,11 +1,10 @@
-# tests/test_server.py
 import io
 import os
 import tempfile
 
 import pytest
 
-from server_handler import ServerThread, unique_filename
+from server_handler import ServerSettings, ServerThread, create_app, unique_filename
 
 
 @pytest.fixture
@@ -14,10 +13,14 @@ def tmp_share():
         yield d
 
 
+def make_app(share, **overrides):
+    settings = ServerSettings(share_path=share, **overrides)
+    return create_app(settings)
+
+
 @pytest.fixture
 def app(tmp_share):
-    thread = ServerThread(8000, tmp_share)
-    return thread._create_flask_app(), tmp_share
+    return make_app(tmp_share)
 
 
 def test_unique_filename_no_collision(tmp_share):
@@ -33,66 +36,44 @@ def test_unique_filename_collision(tmp_share):
     assert result == "report (1).pdf"
 
 
-def test_index_lists_files(app):
-    flask_app, share = app
-    with open(os.path.join(share, "hello.txt"), "w", encoding="utf-8") as f:
+def test_index_lists_files(app, tmp_share):
+    with open(os.path.join(tmp_share, "hello.txt"), "w", encoding="utf-8") as f:
         f.write("hi")
-    client = flask_app.test_client()
+    client = app.test_client()
     resp = client.get("/")
     assert resp.status_code == 200
     assert b"hello.txt" in resp.data
 
 
-def test_download_file(app):
-    flask_app, share = app
-    with open(os.path.join(share, "data.bin"), "wb") as f:
+def test_download_file(app, tmp_share):
+    with open(os.path.join(tmp_share, "data.bin"), "wb") as f:
         f.write(b"\x00\x01\x02")
-    client = flask_app.test_client()
+    client = app.test_client()
     resp = client.get("/files/data.bin")
     assert resp.status_code == 200
     assert resp.data == b"\x00\x01\x02"
     assert resp.headers.get("X-Content-Type-Options") == "nosniff"
 
 
-def test_auth_required_returns_401(tmp_share):
-    thread = ServerThread(8000, tmp_share, password="secret")
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
-    resp = client.get("/")
-    assert resp.status_code == 401
-    assert resp.headers.get("WWW-Authenticate", "").startswith("Basic")
-
-
-def test_auth_accepts_correct_password(tmp_share):
-    thread = ServerThread(8000, tmp_share, password="secret")
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
-    resp = client.get("/", headers={"Authorization": "Basic c2VjcmV0OnNlY3JldA=="})
-    assert resp.status_code == 200
-
-
-def test_traversal_blocked(app):
-    flask_app, share = app
-    with open(os.path.join(share, "real.txt"), "w", encoding="utf-8") as f:
+def test_traversal_blocked(app, tmp_share):
+    with open(os.path.join(tmp_share, "real.txt"), "w", encoding="utf-8") as f:
         f.write("ok")
-    client = flask_app.test_client()
+    client = app.test_client()
     resp = client.get("/files/../pyproject.toml")
     assert resp.status_code == 404
 
 
-def test_upload_disabled_returns_403(app):
-    flask_app, share = app
-    client = flask_app.test_client()
+def test_upload_disabled_returns_403(app, tmp_share):
+    client = app.test_client()
     data = {"filetoupload": (os.urandom(4), "evil.txt")}
     resp = client.post("/", data=data, content_type="multipart/form-data")
     assert resp.status_code == 403
-    assert not os.path.exists(os.path.join(share, "evil.txt"))
+    assert not os.path.exists(os.path.join(tmp_share, "evil.txt"))
 
 
 def test_upload_enabled_saves_file(tmp_share):
-    thread = ServerThread(8000, tmp_share, allow_upload=True)
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
     data = {"filetoupload": (io.BytesIO(b"hello upload"), "up.txt")}
     resp = client.post("/", data=data, content_type="multipart/form-data")
     assert resp.status_code == 200
@@ -103,9 +84,8 @@ def test_upload_enabled_saves_file(tmp_share):
 
 
 def test_upload_overwrite_protected(tmp_share):
-    thread = ServerThread(8000, tmp_share, allow_upload=True)
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
     with open(os.path.join(tmp_share, "same.txt"), "w", encoding="utf-8") as f:
         f.write("original")
     data = {"filetoupload": (io.BytesIO(b"replacement"), "same.txt")}
@@ -117,26 +97,83 @@ def test_upload_overwrite_protected(tmp_share):
 
 
 def test_upload_size_limit_returns_413(tmp_share):
-    thread = ServerThread(8000, tmp_share, allow_upload=True, max_upload_size=1)
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
+    app = make_app(tmp_share, allow_upload=True, max_upload_size_mb=1)
+    client = app.test_client()
     data = {"filetoupload": (io.BytesIO(b"x" * (2 * 1024 * 1024)), "big.bin")}
     resp = client.post("/", data=data, content_type="multipart/form-data")
     assert resp.status_code == 413
 
 
 def test_upload_invalid_filename_returns_400(tmp_share):
-    thread = ServerThread(8000, tmp_share, allow_upload=True)
-    flask_app = thread._create_flask_app()
-    client = flask_app.test_client()
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
     cyrillic_name = "\u0444\u0430\u0439\u043b"
     data = {"filetoupload": (io.BytesIO(b"data"), cyrillic_name)}
     resp = client.post("/", data=data, content_type="multipart/form-data")
     assert resp.status_code == 400
 
 
+def test_password_protected_page_redirects_to_login(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    resp = client.get("/")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_login_with_correct_password_grants_access(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    resp = client.post("/login", data={"password": "secret"})
+    assert resp.status_code == 302
+    assert client.get("/").status_code == 200
+
+
+def test_login_with_wrong_password_is_rejected(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    resp = client.post("/login", data={"password": "nope"})
+    assert resp.status_code == 401
+    assert client.get("/").status_code == 302
+
+
+def test_logout_clears_the_session(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    assert client.get("/").status_code == 200
+    client.post("/logout")
+    assert client.get("/").status_code == 302
+
+
+def test_session_cookie_is_httponly_and_samesite(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    resp = client.post("/login", data={"password": "secret"})
+    cookie = resp.headers.get("Set-Cookie", "")
+    assert "HttpOnly" in cookie
+    assert "SameSite=Lax" in cookie
+
+
+def test_login_redirect_ignores_external_next(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    resp = client.post("/login", data={"password": "secret", "next": "https://evil.example/"})
+    assert resp.headers["Location"] in ("/", "http://localhost/")
+
+
+def test_security_headers_present(tmp_share):
+    app = make_app(tmp_share)
+    resp = app.test_client().get("/")
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert resp.headers["Referrer-Policy"] == "no-referrer"
+    csp = resp.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in csp
+    assert "unsafe-inline" not in csp
+
+
 def test_stop_without_running_server_does_not_crash(tmp_share):
-    thread = ServerThread(8000, tmp_share)
+    thread = ServerThread(ServerSettings(share_path=tmp_share))
     thread.stop()
 
 
@@ -145,7 +182,7 @@ def test_stop_after_failed_bind_does_not_crash(tmp_share, monkeypatch):
         raise OSError("[WinError 10048] address already in use")
 
     monkeypatch.setattr("werkzeug.serving.make_server", fake_make_server)
-    thread = ServerThread(8000, tmp_share)
+    thread = ServerThread(ServerSettings(share_path=tmp_share))
     thread.start()
     thread.join(timeout=5)
     assert not thread.is_alive()

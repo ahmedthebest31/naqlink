@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from server_handler import ServerThread
+from server_handler import ServerSettings, ServerThread
 
 # --- 1. Constants ---
 APP_VERSION = "1.0.0"
@@ -414,14 +414,17 @@ class LocalShareApp(QMainWindow):
         self.set_ui_state(running=True)
         self.status_label.setText(tr("status_starting"))
 
-        self.server_thread = ServerThread(
-            port, 
-            self.share_path, 
-            password, 
-            allow_upload, 
-            rename_upload,
-            max_upload_size
+        settings = ServerSettings(
+            port=port,
+            share_path=self.share_path,
+            bind_address="0.0.0.0",
+            password=password,
+            allow_upload=allow_upload,
+            rename_upload=rename_upload,
+            max_upload_size_mb=max_upload_size,
+            language=self.config.get("language", "en"),
         )
+        self.server_thread = ServerThread(settings)
         
         self.server_thread.signals.server_started.connect(self.on_server_started)
         self.server_thread.signals.log_message.connect(self.log) 

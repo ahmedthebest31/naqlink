@@ -12,7 +12,7 @@ HTML_TEMPLATE = """
     <meta name="color-scheme" content="light dark">
     <meta name="description" content="Share files with anyone on your local network.">
     <title>{{ title }}</title>
-    <style>{% raw %}
+    <style nonce="{{ csp_nonce }}">{% raw %}
         :root, :root[data-theme="light"] {
             color-scheme: light;
             --bg: #F8FAFC;
@@ -502,7 +502,7 @@ HTML_TEMPLATE = """
             * { transition: none !important; }
         }
     {% endraw %}</style>
-    <script>{% raw %}
+    <script nonce="{{ csp_nonce }}">{% raw %}
         (function () {
             var t = null;
             try { t = localStorage.getItem('theme'); } catch (e) {}
@@ -617,7 +617,7 @@ HTML_TEMPLATE = """
         </div>
     </div>
 
-    <script>{% raw %}
+    <script nonce="{{ csp_nonce }}">{% raw %}
         (function () {
             var doc = document;
 
@@ -870,6 +870,66 @@ HTML_TEMPLATE = """
             });
         })();
     {% endraw %}</script>
+</body>
+</html>
+"""
+
+# The sign-in page. Served on its own so the file browser never renders for
+# somebody who has not authenticated.
+LOGIN_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>{{ title }}</title>
+    <style nonce="{{ csp_nonce }}">
+        :root {
+            color-scheme: light dark;
+            --bg: #F8FAFC; --surface: #FFFFFF; --text: #111827; --muted: #374151;
+            --border: #D1D5DB; --btn: #1E40AF; --btn-text: #FFFFFF; --focus: #1E40AF;
+            --error: #991B1B;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #0F172A; --surface: #1E293B; --text: #F1F5F9; --muted: #CBD5E1;
+                    --border: #475569; --btn: #93C5FD; --btn-text: #0F172A; --focus: #FBBF24;
+                    --error: #FCA5A5; }
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+               background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.5;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+               padding: 1.5rem; }
+        main { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border);
+               border-radius: 12px; padding: 1.75rem; }
+        h1 { font-size: 1.375rem; margin: 0 0 0.25rem; }
+        p.hint { margin: 0 0 1.5rem; color: var(--muted); font-size: 0.9375rem; }
+        label { display: block; font-weight: 600; margin-bottom: 0.5rem; }
+        input[type="password"] { width: 100%; min-height: 48px; padding: 0.625rem 0.75rem; font-size: 1rem;
+                                 border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+                                 color: var(--text); }
+        :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+        button { width: 100%; min-height: 48px; margin-top: 1rem; border: 0; border-radius: 8px;
+                 background: var(--btn); color: var(--btn-text); font-size: 1rem; font-weight: 600;
+                 cursor: pointer; font-family: inherit; }
+        .error { color: var(--error); font-weight: 600; margin: 0.75rem 0 0; }
+        .error:empty { display: none; }
+    </style>
+</head>
+<body>
+    <main id="main">
+        <h1>localShare</h1>
+        <p class="hint">This share is protected. Enter the password shown in the localShare window.</p>
+        <form method="post" action="{{ url_for('login') }}">
+            <input type="hidden" name="next" value="{{ next_url }}">
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" autocomplete="current-password"
+                   required autofocus aria-describedby="login-error">
+            <p class="error" id="login-error" role="alert">{{ error }}</p>
+            <button type="submit">Sign in</button>
+        </form>
+    </main>
 </body>
 </html>
 """

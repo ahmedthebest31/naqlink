@@ -1,28 +1,74 @@
-# server_handler.py
+"""The LAN file server: a Flask app factory plus the thread that runs it."""
+
+from __future__ import annotations
+
+import functools
 import mimetypes
 import os
+import secrets
 import socket
 import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
 
 from flask import (
     Flask,
     Response,
     abort,
+    g,
+    redirect,
     render_template_string,
     request,
     send_from_directory,
+    session,
+    url_for,
 )
 from PySide6.QtCore import QObject, Signal
 from werkzeug.utils import secure_filename
 
-# The browser page template lives in web_template.py (HTML_TEMPLATE).
-from web_template import HTML_TEMPLATE
+from security import apply_security_headers, hash_password, verify_password
+from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
+
+SESSION_HOURS = 12
 
 
 class WorkerSignals(QObject):
     server_started = Signal(str, int)
     log_message = Signal(str)
     server_stopped = Signal()
+
+
+class NullSignals:
+    """Stand-in for WorkerSignals so the app can run without the GUI (tests)."""
+
+    class _Signal:
+        def emit(self, *args) -> None:
+            return None
+
+    def __init__(self) -> None:
+        self.server_started = self._Signal()
+        self.log_message = self._Signal()
+        self.server_stopped = self._Signal()
+
+
+@dataclass
+class ServerSettings:
+    """Everything the server needs to know, independent of the GUI."""
+
+    port: int = 8000
+    share_path: str = ""
+    bind_address: str = "0.0.0.0"
+    password: str | None = None
+    allow_upload: bool = False
+    rename_upload: bool = False
+    max_upload_size_mb: int = 1024
+    show_hidden: bool = False
+    allow_delete: bool = False
+    use_tls: bool = False
+    cert_dir: str | None = None
+    language: str = "en"
+
 
 def unique_filename(directory, filename):
     """Return a filename inside directory that does not collide with an existing file."""
@@ -34,146 +80,234 @@ def unique_filename(directory, filename):
         counter += 1
     return candidate
 
-class ServerThread(threading.Thread):
-    def __init__(self, port, share_path, password=None, allow_upload=False, rename_upload=False, max_upload_size=0):
-        super().__init__()
-        self.port = port
-        self.share_path = os.path.abspath(share_path)
-        self.password = password
-        self.allow_upload = allow_upload
-        self.rename_upload = rename_upload
-        self.max_upload_size = max_upload_size
-        self.signals = WorkerSignals()
-        self.flask_app = self._create_flask_app()
-        self.server = None
 
-    def _create_flask_app(self):
-        app = Flask(__name__)
-        app.config['SHARE_PATH'] = self.share_path
-        app.config['PASSWORD'] = self.password
-        app.config['ALLOW_UPLOAD'] = self.allow_upload
-        app.config['RENAME_UPLOAD'] = self.rename_upload
-        if self.max_upload_size > 0:
-            app.config['MAX_CONTENT_LENGTH'] = self.max_upload_size * 1024 * 1024
+def create_app(settings: ServerSettings, log: Callable[[str], None] | None = None) -> Flask:
+    """Build the Flask application described by settings."""
+    if log is None:
+        def log(message: str) -> None:
+            return None
 
-        def get_username_or_auth_response():
-            if app.config['PASSWORD']:
-                auth = request.authorization
-                if not auth or not auth.username or auth.password != app.config['PASSWORD']:
-                    return Response(
-                        'Login Required', 401,
-                        {'WWW-Authenticate': 'Basic realm="Login Required"'})
-                return auth.username
-            else:
-                try:
-                    return socket.gethostbyaddr(request.remote_addr)[0]
-                except Exception:
-                    return request.remote_addr
+    app = Flask(__name__)
+    app.secret_key = os.urandom(32)
+    app.config.update(
+        SHARE_PATH=os.path.abspath(settings.share_path),
+        PASSWORD_HASH=hash_password(settings.password) if settings.password else None,
+        ALLOW_UPLOAD=settings.allow_upload,
+        RENAME_UPLOAD=settings.rename_upload,
+        SHOW_HIDDEN=settings.show_hidden,
+        ALLOW_DELETE=settings.allow_delete,
+        USE_TLS=settings.use_tls,
+        LANGUAGE=settings.language,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=settings.use_tls,
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=SESSION_HOURS),
+    )
+    if settings.max_upload_size_mb > 0:
+        app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_size_mb * 1024 * 1024
 
-        def get_file_icon(filename):
-            mime_type, _ = mimetypes.guess_type(filename)
-            if not mime_type:
-                return "icon-file"
-            main_type = mime_type.split('/')[0]
-            if main_type == "video":
-                return "icon-video"
-            if main_type == "audio":
-                return "icon-audio"
-            if main_type == "image":
-                return "icon-image"
-            if main_type == "text":
-                return "icon-text"
-            if "zip" in mime_type or "rar" in mime_type:
-                return "icon-archive"
+    def client_ip() -> str:
+        return request.remote_addr or "unknown"
+
+    def password_required() -> bool:
+        return bool(app.config["PASSWORD_HASH"])
+
+    def is_authenticated() -> bool:
+        return not password_required() or session.get("auth") is True
+
+    def login_required(view):
+        @functools.wraps(view)
+        def wrapped(*args, **kwargs):
+            if is_authenticated():
+                return view(*args, **kwargs)
+            if request.method in ("GET", "HEAD"):
+                return redirect(url_for("login", next=request.path))
+            return Response("Login required", 401, mimetype="text/plain")
+        return wrapped
+
+    def safe_next(target: str | None) -> str | None:
+        """Only follow same-origin relative redirects."""
+        if not target or not target.startswith("/") or target.startswith("//"):
+            return None
+        return target
+
+    def get_device_name() -> str:
+        """Reverse-DNS name of the client, used to label uploads."""
+        try:
+            return socket.gethostbyaddr(request.remote_addr)[0]
+        except Exception:
+            return request.remote_addr or "unknown"
+
+    def get_file_icon(filename):
+        mime_type, _ = mimetypes.guess_type(filename)
+        if not mime_type:
             return "icon-file"
+        main_type = mime_type.split('/')[0]
+        if main_type == "video":
+            return "icon-video"
+        if main_type == "audio":
+            return "icon-audio"
+        if main_type == "image":
+            return "icon-image"
+        if main_type == "text":
+            return "icon-text"
+        if "zip" in mime_type or "rar" in mime_type:
+            return "icon-archive"
+        return "icon-file"
 
-        @app.route('/', methods=['GET', 'POST'])
-        def index():
-            user = get_username_or_auth_response()
-            if isinstance(user, Response):
-                self.signals.log_message.emit(f"[Auth] Failed login attempt from {request.remote_addr}.")
-                return user
-            
-            if request.method == 'GET':
-                 self.signals.log_message.emit(f"[Access] ({user}) {request.remote_addr} - GET /")
+    def new_nonce() -> str:
+        nonce = secrets.token_urlsafe(16)
+        g.csp_nonce = nonce
+        return nonce
 
-            if request.method == 'POST':
-                if not app.config['ALLOW_UPLOAD']:
-                    self.signals.log_message.emit(f"[Upload] Rejected upload from {user} (disabled).")
+    def page_context(**extra) -> dict:
+        context = {
+            "title": "localShare",
+            "csp_nonce": new_nonce(),
+            "allow_upload": app.config["ALLOW_UPLOAD"],
+            "allow_delete": app.config["ALLOW_DELETE"],
+            "lang": app.config["LANGUAGE"],
+        }
+        context.update(extra)
+        return context
+
+    @app.after_request
+    def harden(response):
+        return apply_security_headers(
+            response,
+            nonce=getattr(g, "csp_nonce", None),
+            tls=app.config["USE_TLS"],
+        )
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        if not password_required():
+            return redirect(url_for("index"))
+
+        error = ""
+        status = 200
+        next_url = safe_next(request.values.get("next")) or ""
+        if request.method == "POST":
+            if verify_password(request.form.get("password", ""), app.config["PASSWORD_HASH"]):
+                session.clear()
+                session["auth"] = True
+                session.permanent = True
+                log(f"[Auth] {client_ip()} signed in.")
+                return redirect(next_url or url_for("index"))
+            log(f"[Auth] Failed login attempt from {client_ip()}.")
+            error = "Wrong password. Try again."
+            status = 401
+
+        html = render_template_string(
+            LOGIN_TEMPLATE,
+            title="Sign in - localShare",
+            csp_nonce=new_nonce(),
+            error=error,
+            next_url=next_url,
+            lang=app.config["LANGUAGE"],
+        )
+        return Response(html, status=status, mimetype="text/html")
+
+    @app.post("/logout")
+    def logout():
+        session.clear()
+        log(f"[Auth] {client_ip()} signed out.")
+        return redirect(url_for("login"))
+
+    @app.route('/', methods=['GET', 'POST'])
+    @login_required
+    def index():
+        if request.method == 'GET':
+            log(f"[Access] ({client_ip()}) - GET /")
+
+        if request.method == 'POST':
+            if not app.config['ALLOW_UPLOAD']:
+                log(f"[Upload] Rejected upload from {client_ip()} (disabled).")
+                abort(403)
+
+            user = get_device_name()
+            file = request.files.get('filetoupload')
+            if file and file.filename:
+                filename = secure_filename(file.filename)
+                if not filename:
+                    log(f"[Upload] Rejected upload from {user}: invalid filename.")
+                    abort(400)
+                if app.config['RENAME_UPLOAD'] and user != client_ip():
+                    name, ext = os.path.splitext(filename)
+                    final_filename = f"{name} (from {user}){ext}"
+                else:
+                    final_filename = filename
+
+                saved_name = unique_filename(app.config['SHARE_PATH'], final_filename)
+                share_path_real = os.path.realpath(app.config['SHARE_PATH'])
+                upload_path_real = os.path.realpath(os.path.join(share_path_real, saved_name))
+                if upload_path_real == share_path_real or not upload_path_real.startswith(share_path_real + os.sep):
+                    log(f"[Security] Blocked potential directory traversal upload from {user} for filename '{saved_name}'")
                     abort(403)
-                
-                file = request.files.get('filetoupload')
-                if file and file.filename:
-                    filename = secure_filename(file.filename)
-                    if not filename:
-                        self.signals.log_message.emit(f"[Upload] Rejected upload from {user}: invalid filename.")
-                        abort(400)
-                    if app.config['RENAME_UPLOAD'] and user != request.remote_addr:
-                        name, ext = os.path.splitext(filename)
-                        final_filename = f"{name} (from {user}){ext}"
-                    else:
-                        final_filename = filename
 
-                    saved_name = unique_filename(app.config['SHARE_PATH'], final_filename)
-                    share_path_real = os.path.realpath(app.config['SHARE_PATH'])
-                    upload_path_real = os.path.realpath(os.path.join(share_path_real, saved_name))
-                    if upload_path_real == share_path_real or not upload_path_real.startswith(share_path_real + os.sep):
-                        self.signals.log_message.emit(f"[Security] Blocked potential directory traversal upload from {user} for filename '{saved_name}'")
-                        abort(403)
+                file.save(upload_path_real)
+                log(f"[Upload] Success: '{saved_name}' from {user}")
 
-                    file.save(upload_path_real)
-                    self.signals.log_message.emit(f"[Upload] Success: '{saved_name}' from {user}")
+        file_info_list = []
+        try:
+            for f in sorted(os.listdir(app.config['SHARE_PATH'])):
+                if os.path.isfile(os.path.join(app.config['SHARE_PATH'], f)):
+                    file_info_list.append({"name": f, "icon": get_file_icon(f)})
+        except Exception as e:
+            log(f"[Error] Could not list files: {e}")
 
-            file_info_list = []
-            try:
-                for f in sorted(os.listdir(app.config['SHARE_PATH'])):
-                    if os.path.isfile(os.path.join(app.config['SHARE_PATH'], f)):
-                        file_info_list.append({"name": f, "icon": get_file_icon(f)})
-            except Exception as e:
-                self.signals.log_message.emit(f"[Error] Could not list files: {e}")
+        html = render_template_string(HTML_TEMPLATE, files=file_info_list, **page_context())
+        response = Response(html, mimetype="text/html")
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers['Pragma'] = 'no-cache'
+        return response
 
-            html = render_template_string(HTML_TEMPLATE,
-                title="localShare",
-                allow_upload=app.config['ALLOW_UPLOAD'],
-                files=file_info_list
-            )
-            response = Response(html, mimetype="text/html")
-            response.headers['Cache-Control'] = 'no-store'
-            response.headers['Pragma'] = 'no-cache'
-            return response
+    @app.route('/files/<path:filename>')
+    @login_required
+    def download_file(filename):
+        share_path_real = os.path.realpath(app.config['SHARE_PATH'])
+        requested_path_real = os.path.realpath(os.path.join(share_path_real, filename))
 
-        @app.route('/files/<path:filename>')
-        def download_file(filename):
-            user = get_username_or_auth_response()
-            if isinstance(user, Response):
-                return user
-            
-            share_path_real = os.path.realpath(app.config['SHARE_PATH'])
-            requested_path_real = os.path.realpath(os.path.join(share_path_real, filename))
+        if requested_path_real == share_path_real or not requested_path_real.startswith(share_path_real + os.sep):
+            log(f"[Security] Path traversal attempt blocked from {client_ip()} for '{filename}'")
+            abort(404)
 
-            if requested_path_real == share_path_real or not requested_path_real.startswith(share_path_real + os.sep):
-                self.signals.log_message.emit(f"[Security] Path traversal attempt blocked from {request.remote_addr} for '{filename}'")
-                abort(404)
+        if not os.path.isfile(requested_path_real):
+            abort(404)
 
-            if not os.path.isfile(requested_path_real):
-                abort(404)
+        log(f"[Access] ({client_ip()}) - GET /files/{filename}")
+        response = send_from_directory(app.config['SHARE_PATH'], filename, as_attachment=False)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
 
-            self.signals.log_message.emit(f"[Access] ({user}) {request.remote_addr} - GET /files/{filename}")
-            response = send_from_directory(app.config['SHARE_PATH'], filename, as_attachment=False)
-            response.headers['X-Content-Type-Options'] = 'nosniff'
-            return response
+    @app.errorhandler(413)
+    def file_too_large(e):
+        log("[Upload] Rejected upload: file exceeds the configured size limit.")
+        return "File too large.", 413
 
-        @app.errorhandler(413)
-        def file_too_large(e):
-            self.signals.log_message.emit("[Upload] Rejected upload: file exceeds the configured size limit.")
-            return "File too large.", 413
+    return app
 
-        return app
+
+class ServerThread(threading.Thread):
+    def __init__(self, settings: ServerSettings | None = None, **kwargs):
+        super().__init__(daemon=True)
+        if settings is None:
+            settings = ServerSettings(**kwargs)
+        self.settings = settings
+        self.port = settings.port
+        self.share_path = os.path.abspath(settings.share_path)
+        self.password = settings.password
+        self.allow_upload = settings.allow_upload
+        self.rename_upload = settings.rename_upload
+        self.max_upload_size = settings.max_upload_size_mb
+        self.signals = WorkerSignals()
+        self.flask_app = create_app(settings, log=self.signals.log_message.emit)
+        self.server = None
 
     def run(self):
         try:
             from werkzeug.serving import make_server
-            
+
             class Server(threading.Thread):
                 def __init__(self, app, host, port):
                     super().__init__()
@@ -188,7 +322,7 @@ class ServerThread(threading.Thread):
                     self.srv.shutdown()
 
             ip = self.get_local_ip()
-            self.server = Server(self.flask_app, '0.0.0.0', self.port)
+            self.server = Server(self.flask_app, self.settings.bind_address, self.port)
             self.signals.server_started.emit(ip, self.port)
             self.server.start()
             self.server.join()
