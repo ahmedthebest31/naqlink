@@ -596,6 +596,22 @@ HTML_TEMPLATE = """
             <h1>{{ title }}</h1>
             <p class="page-subtitle">Share files with anyone on your local network.</p>
 
+            {% if not device_name %}
+            <section class="card" id="deviceCard" aria-labelledby="device-heading">
+                <h2 class="card-title" id="device-heading">Name this device</h2>
+                <p class="page-subtitle" style="margin-bottom: 1rem;">
+                    Give this device a name so the share can show who is connected and so a video
+                    resumes where you left it on this device.
+                </p>
+                <form id="deviceForm" class="upload-row">
+                    <label for="deviceName" class="sr-only">Device name</label>
+                    <input type="text" id="deviceName" name="name" maxlength="40"
+                           placeholder="Ahmed's phone" autocomplete="off" required>
+                    <button type="submit" class="btn btn-primary">Save name</button>
+                </form>
+            </section>
+            {% endif %}
+
             {% if watching %}
             <section class="card" id="continueCard" aria-labelledby="continue-heading">
                 <h2 class="card-title" id="continue-heading">Continue watching</h2>
@@ -835,6 +851,20 @@ HTML_TEMPLATE = """
                                 }
                             }).catch(function () { announce('Could not rename ' + name + '.'); });
                         }
+                    });
+                }
+
+                var deviceForm = doc.getElementById('deviceForm');
+                if (deviceForm) {
+                    deviceForm.addEventListener('submit', function (event) {
+                        event.preventDefault();
+                        var field = doc.getElementById('deviceName');
+                        var name = field ? field.value.trim() : '';
+                        if (!name) { return; }
+                        postJson('/api/devices/name', { name: name }).then(function (result) {
+                            if (result.ok) { window.location.reload(); }
+                            else { announce('Could not save that name.'); }
+                        });
                     });
                 }
 
@@ -1309,6 +1339,7 @@ PLAYER_TEMPLATE = """
             var notice = document.getElementById('unsupportedNotice');
             var detail = document.getElementById('unsupportedDetail');
             var key = document.body.getAttribute('data-key');
+            var namedDevice = '{{ device_name }}';
             var sync = document.body.getAttribute('data-device-sync') === '1';
             var mime = video.getAttribute('data-mime') || 'video/mp4';
             var saveTimer = 0;
@@ -1324,6 +1355,7 @@ PLAYER_TEMPLATE = """
                 return hours ? hours + ':' + mm + ':' + ss : mm + ':' + ss;
             }
             function deviceId() {
+                if (namedDevice) { return namedDevice; }
                 var id = null;
                 try { id = localStorage.getItem('localShareDevice'); } catch (e) {}
                 if (!id) {

@@ -627,3 +627,65 @@ def test_continue_watching_appears_on_the_page(tmp_share, tmp_path_factory):
     page = client.get("/").data
     assert b"Continue watching" in page
     assert b"/watch/movie.mp4" in page
+
+
+def test_device_name_is_stored_in_a_cookie(tmp_share):
+    app = make_app(tmp_share)
+    client = app.test_client()
+    resp = client.post("/api/devices/name", json={"name": "  Ahmed's   phone "})
+    assert resp.status_code == 200
+    assert resp.get_json()["name"] == "Ahmed's phone"
+    assert "localshare_device" in resp.headers.get("Set-Cookie", "")
+
+
+def test_device_list_shows_a_named_device(tmp_share):
+    app = make_app(tmp_share)
+    client = app.test_client()
+    client.post("/api/devices/name", json={"name": "phone"})
+    data = client.get("/api/devices").get_json()
+    assert data["current"] == "phone"
+    assert any(item["name"] == "phone" for item in data["devices"])
+
+
+def test_disconnected_device_is_refused(tmp_share):
+    app = make_app(tmp_share)
+    client = app.test_client()
+    client.post("/api/devices/name", json={"name": "phone"})
+    assert client.get("/").status_code == 200
+    client.post("/api/devices/disconnect", json={"name": "phone"})
+    assert client.get("/api/list").status_code == 403
+    assert client.get("/").status_code == 403
+
+
+def test_device_can_come_back_after_being_disconnected(tmp_share):
+    app = make_app(tmp_share)
+    client = app.test_client()
+    client.post("/api/devices/name", json={"name": "phone"})
+    client.post("/api/devices/disconnect", json={"name": "phone"})
+    client.post("/api/devices/name", json={"name": "phone"})
+    assert client.get("/").status_code == 200
+
+
+def test_device_name_is_asked_for_on_first_visit(tmp_share):
+    page = make_app(tmp_share).test_client().get("/").data
+    assert b"Name this device" in page
+
+
+def test_player_uses_the_named_device(tmp_share):
+    with open(os.path.join(tmp_share, "movie.mp4"), "wb") as f:
+        f.write(b"\x00")
+    app = make_app(tmp_share)
+    client = app.test_client()
+    client.post("/api/devices/name", json={"name": "tv"})
+    page = client.get("/watch/movie.mp4").data.decode()
+    assert "var namedDevice = 'tv'" in page
+
+
+def test_upload_label_uses_the_device_name(tmp_share):
+    app = make_app(tmp_share, allow_upload=True, rename_upload=True)
+    client = app.test_client()
+    client.post("/api/devices/name", json={"name": "phone"})
+    data = {"filetoupload": (io.BytesIO(b"x"), "photo.jpg")}
+    client.post("/", data=data, content_type="multipart/form-data")
+    names = os.listdir(tmp_share)
+    assert any("from phone" in name for name in names)

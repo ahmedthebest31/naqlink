@@ -84,6 +84,50 @@ class NullSignals:
         self.server_stopped = self._Signal()
 
 
+DEVICE_COOKIE = "localshare_device"
+DEVICE_NAME_MAX = 40
+
+
+class DeviceRegistry:
+    """Which devices are connected, so the window can list them and disconnect one."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._devices: dict[str, dict] = {}
+        self._blocked: set[str] = set()
+
+    def touch(self, name: str, address: str) -> None:
+        if not name:
+            return
+        with self._lock:
+            entry = self._devices.setdefault(name, {"name": name, "address": address})
+            entry["address"] = address
+            entry["last_seen"] = time.time()
+
+    def is_blocked(self, name: str) -> bool:
+        with self._lock:
+            return name in self._blocked
+
+    def disconnect(self, name: str) -> None:
+        with self._lock:
+            self._devices.pop(name, None)
+            self._blocked.add(name)
+
+    def allow(self, name: str) -> None:
+        with self._lock:
+            self._blocked.discard(name)
+
+    def snapshot(self) -> list[dict]:
+        with self._lock:
+            return sorted(self._devices.values(), key=lambda item: item.get("last_seen", 0), reverse=True)
+
+
+def clean_device_name(raw: str) -> str:
+    """Trim a device name to something printable and short."""
+    text = "".join(character for character in str(raw or "") if character.isprintable())
+    return " ".join(text.split())[:DEVICE_NAME_MAX]
+
+
 @dataclass
 class ServerSettings:
     """Everything the server needs to know, independent of the GUI."""
@@ -196,8 +240,14 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
     throttle = LoginThrottle()
 
+    devices = DeviceRegistry()
+    app.config["DEVICE_REGISTRY"] = devices
+
     def client_ip() -> str:
         return request.remote_addr or "unknown"
+
+    def device_name() -> str:
+        return clean_device_name(request.cookies.get(DEVICE_COOKIE, ""))
 
     def password_required() -> bool:
         return bool(app.config["PASSWORD_HASH"])
@@ -233,7 +283,10 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         return target
 
     def get_device_name() -> str:
-        """Reverse-DNS name of the client, used to label uploads."""
+        """The name this device gave itself, or its reverse-DNS name."""
+        named = device_name()
+        if named:
+            return named
         try:
             return socket.gethostbyaddr(request.remote_addr)[0]
         except Exception:
@@ -376,12 +429,34 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             "csrf_token": ensure_csrf_token(session),
             "password_enabled": password_required(),
             "direction": "rtl" if app.config["LANGUAGE"] == "ar" else "ltr",
+            "device_name": device_name(),
         }
         context.update(extra)
         return context
 
     app.jinja_env.filters["human_size"] = human_size
     app.jinja_env.filters["human_time"] = human_time
+
+    @app.before_request
+    def track_device():
+        name = device_name()
+        if not name:
+            return None
+        if request.endpoint == "api_device_name":
+            return None  # the way back in after a disconnect
+        if devices.is_blocked(name):
+            if request.path.startswith("/api/"):
+                return Response("Disconnected", 403, mimetype="text/plain")
+            return Response(
+                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                "<title>Disconnected</title></head><body><h1>Disconnected</h1>"
+                "<p>This device was disconnected from the share. Reload the page to ask for access again.</p>"
+                "</body></html>",
+                403,
+                mimetype="text/html",
+            )
+        devices.touch(name, client_ip())
+        return None
 
     @app.after_request
     def harden(response):
@@ -749,6 +824,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             subtitle_label=os.path.basename(str(sidecar)) if sidecar else "",
             index_url=url_for("index", path=os.path.dirname(filename)),
             media_sync=app.config["MEDIA_SYNC"],
+            device_name=device_name(),
             csp_nonce=new_nonce(),
             csrf_token=ensure_csrf_token(session),
             lang=app.config["LANGUAGE"],
@@ -803,6 +879,45 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     def api_media_continue():
         device = request.args.get("device") or None
         return {"items": watch_store.continue_watching(device)}
+
+    @app.post("/api/devices/name")
+    @login_required
+    def api_device_name():
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        name = clean_device_name(json_payload().get("name", ""))
+        if not name:
+            abort(400, "A device needs a name")
+        devices.allow(name)
+        devices.touch(name, client_ip())
+        log(f"[Devices] {name} joined from {client_ip()}")
+        response = app.make_response({"ok": True, "name": name})
+        response.set_cookie(
+            DEVICE_COOKIE,
+            name,
+            max_age=365 * 24 * 3600,
+            httponly=True,
+            samesite="Lax",
+            secure=app.config["USE_TLS"],
+        )
+        return response
+
+    @app.get("/api/devices")
+    @login_required
+    def api_devices():
+        return {"devices": devices.snapshot(), "current": device_name()}
+
+    @app.post("/api/devices/disconnect")
+    @login_required
+    def api_device_disconnect():
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        name = clean_device_name(json_payload().get("name", ""))
+        if not name:
+            abort(400, "Missing device name")
+        devices.disconnect(name)
+        log(f"[Devices] Disconnected {name} at the owner's request.")
+        return {"ok": True}
 
     @app.get("/api/list")
     @login_required
