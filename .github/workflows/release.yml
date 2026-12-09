@@ -58,7 +58,10 @@ jobs:
 
   build-linux:
     name: Build Linux
-    runs-on: ubuntu-latest
+    # Build on the oldest Ubuntu LTS we support: the bundled Python interpreter
+    # inherits the builder's glibc, so ubuntu-latest (24.04, glibc 2.39) produced
+    # binaries that could not start on Ubuntu 22.04 (glibc 2.35) or Debian 12.
+    runs-on: ubuntu-22.04
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -69,14 +72,21 @@ jobs:
           enable-cache: true
           python-version: "3.14"
 
-      - name: Install X11 Dummy (For PySide6 Headless Build)
-        run: sudo apt-get update && sudo apt-get install -y xvfb
+      - name: Install Qt runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 xvfb
 
       - name: Sync Dependencies
         run: uv sync
 
       - name: Build Linux Executable
-        run: xvfb-run uv run pyinstaller --noconfirm localShare.spec
+        run: uv run pyinstaller --noconfirm localShare.spec
+
+      - name: Smoke test the artifact on a clean Ubuntu 22.04
+        run: |
+          xvfb-run -a ./dist/localShare --smoke-test | tee smoke.log
+          grep -q "smoke-test: window shown" smoke.log
 
       - name: Assemble Linux Portable
         shell: bash
