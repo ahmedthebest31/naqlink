@@ -596,6 +596,25 @@ HTML_TEMPLATE = """
             <h1>{{ title }}</h1>
             <p class="page-subtitle">Share files with anyone on your local network.</p>
 
+            {% if watching %}
+            <section class="card" id="continueCard" aria-labelledby="continue-heading">
+                <h2 class="card-title" id="continue-heading">Continue watching</h2>
+                <ul class="file-list">
+                    {% for item in watching %}
+                    <li class="file-item">
+                        <a class="file-link" href="{{ item.href }}">
+                            <span class="icon icon-video" aria-hidden="true"></span>
+                            <span class="file-name">{{ item.name }}</span>
+                            <span class="file-meta">
+                                {% if item.duration %}{{ (item.position / item.duration * 100)|round|int }}% watched{% endif %}
+                            </span>
+                        </a>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </section>
+            {% endif %}
+
             {% if allow_upload %}
             <section class="card" id="uploadCard" aria-labelledby="upload-heading">
                 <h2 class="card-title" id="upload-heading">Upload File</h2>

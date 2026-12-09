@@ -614,3 +614,16 @@ def test_media_state_can_be_switched_off(tmp_share, tmp_path_factory):
     app = make_app(tmp_share, state_dir=str(state_dir), media_sync=False)
     resp = app.test_client().post("/api/media/state", json={"key": "k", "device": "d", "position": 5})
     assert resp.status_code == 403
+
+
+def test_continue_watching_appears_on_the_page(tmp_share, tmp_path_factory):
+    state_dir = tmp_path_factory.mktemp("state")
+    with open(os.path.join(tmp_share, "movie.mp4"), "wb") as f:
+        f.write(b"\x00" * 10)
+    app = make_app(tmp_share, state_dir=str(state_dir))
+    client = app.test_client()
+    key = f"movie.mp4|10|{int(os.stat(os.path.join(tmp_share, 'movie.mp4')).st_mtime)}"
+    client.post("/api/media/state", json={"key": key, "device": "phone", "position": 300, "duration": 3600, "name": "movie.mp4"})
+    page = client.get("/").data
+    assert b"Continue watching" in page
+    assert b"/watch/movie.mp4" in page

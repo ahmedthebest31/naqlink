@@ -491,9 +491,23 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             entries = []
 
         rows = render_rows(entries)
+        watching = []
+        for item in watch_store.continue_watching(limit=6):
+            relative = item["key"].split("|", 1)[0]
+            if not may_serve(relative):
+                continue
+            watching.append(
+                {
+                    "name": item.get("name") or os.path.basename(relative),
+                    "href": url_for("watch", filename=relative),
+                    "position": item["position"],
+                    "duration": item["duration"],
+                }
+            )
         html = render_template_string(
             HTML_TEMPLATE,
             rows=rows,
+            watching=watching,
             files=entries,
             current_path=current,
             crumbs=breadcrumbs(current),
