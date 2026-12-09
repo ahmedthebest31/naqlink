@@ -4,7 +4,8 @@ import tempfile
 
 import pytest
 
-from server_handler import ServerSettings, ServerThread, create_app, unique_filename
+from server_handler import ServerSettings, ServerThread, create_app
+from storage import unique_filename
 
 
 def csrf_from(html: bytes) -> str:
@@ -112,11 +113,10 @@ def test_upload_size_limit_returns_413(tmp_share):
     assert resp.status_code == 413
 
 
-def test_upload_invalid_filename_returns_400(tmp_share):
+def test_upload_unusable_filename_returns_400(tmp_share):
     app = make_app(tmp_share, allow_upload=True)
     client = app.test_client()
-    cyrillic_name = "\u0444\u0430\u0439\u043b"
-    data = {"filetoupload": (io.BytesIO(b"data"), cyrillic_name)}
+    data = {"filetoupload": (io.BytesIO(b"data"), "...")}
     resp = client.post("/", data=data, content_type="multipart/form-data")
     assert resp.status_code == 400
 
@@ -435,3 +435,50 @@ def test_zip_of_the_root_works(tmp_share):
 def test_zip_refuses_traversal(tmp_share):
     client = make_app(tmp_share).test_client()
     assert client.get("/zip/..%2f..%2fetc").status_code == 404
+
+
+def test_upload_keeps_an_arabic_name(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    name = "\u062a\u0642\u0631\u064a\u0631-\u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639.pdf"
+    data = {"filetoupload": (io.BytesIO(b"%PDF"), name)}
+    resp = client.post("/", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert os.path.exists(os.path.join(tmp_share, name))
+
+
+def test_upload_keeps_a_purely_non_latin_name(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    data = {"filetoupload": (io.BytesIO(b"data"), "\u0444\u0430\u0439\u043b")}
+    resp = client.post("/", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert os.path.exists(os.path.join(tmp_share, "\u0444\u0430\u0439\u043b"))
+
+
+def test_upload_into_a_subfolder(tmp_share):
+    os.makedirs(os.path.join(tmp_share, "inbox"))
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    data = {"filetoupload": (io.BytesIO(b"data"), "note.txt")}
+    resp = client.post("/?path=inbox", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert os.path.exists(os.path.join(tmp_share, "inbox", "note.txt"))
+
+
+def test_upload_is_written_atomically(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    data = {"filetoupload": (io.BytesIO(b"x" * 5000), "big.bin")}
+    client.post("/", data=data, content_type="multipart/form-data")
+    leftovers = [name for name in os.listdir(os.path.join(tmp_share, ".localshare-tmp"))]
+    assert leftovers == []
+    assert os.path.getsize(os.path.join(tmp_share, "big.bin")) == 5000
+
+
+def test_upload_over_the_cap_is_refused(tmp_share):
+    app = make_app(tmp_share, allow_upload=True, max_upload_size_mb=1)
+    client = app.test_client()
+    data = {"filetoupload": (io.BytesIO(b"x" * (2 * 1024 * 1024)), "too.bin")}
+    assert client.post("/", data=data, content_type="multipart/form-data").status_code == 413
+    assert not os.path.exists(os.path.join(tmp_share, "too.bin"))

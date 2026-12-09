@@ -12,6 +12,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
 from flask import (
     Flask,
@@ -28,7 +29,6 @@ from flask import (
 )
 from PySide6.QtCore import QObject, Signal
 from werkzeug.serving import WSGIRequestHandler
-from werkzeug.utils import secure_filename
 
 from network import get_local_ip
 from security import (
@@ -50,8 +50,10 @@ from storage import (
     path_is_hidden,
     remove_entry,
     rename_entry,
+    reserve_path,
     resolve_within,
-    unique_filename,
+    sanitize_filename,
+    temp_dir,
 )
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
 
@@ -273,6 +275,54 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
                 response.headers['Content-Security-Policy'] = "sandbox; default-src 'none'"
         return response
 
+    def save_upload(stream, raw_name: str, target_dir, declared_size: int = 0) -> str:
+        """Store one upload, keeping its script, its space and its name safe.
+
+        The bytes land in a temporary file inside the share, which is then
+        renamed into place, so a dropped connection can never leave a half
+        written file under the real name.
+        """
+        name = sanitize_filename(raw_name)
+        if not name:
+            raise UnsafePath(raw_name)
+
+        device = get_device_name()
+        if app.config['RENAME_UPLOAD'] and device != client_ip():
+            stem, extension = os.path.splitext(name)
+            name = f"{stem} (from {device}){extension}"
+
+        share = app.config['SHARE_PATH']
+        limit = app.config.get("MAX_CONTENT_LENGTH") or 0
+        if declared_size and limit and declared_size > limit:
+            raise OverflowError("too large")
+        if declared_size and free_space(share) < declared_size:
+            raise OSError(errno.ENOSPC, "not enough space")
+
+        reserved = reserve_path(target_dir, name)
+        temp_fd, temp_name = tempfile.mkstemp(dir=str(temp_dir(share)), prefix="upload-")
+        temp_path = Path(temp_name)
+        written = 0
+        try:
+            with os.fdopen(temp_fd, "wb") as handle:
+                while True:
+                    block = stream.read(1024 * 1024)
+                    if not block:
+                        break
+                    written += len(block)
+                    if limit and written > limit:
+                        raise OverflowError("too large")
+                    if free_space(share) <= 0:
+                        raise OSError(errno.ENOSPC, "not enough space")
+                    handle.write(block)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, reserved)
+        except BaseException:
+            temp_path.unlink(missing_ok=True)
+            reserved.unlink(missing_ok=True)
+            raise
+        return reserved.name
+
     def new_nonce() -> str:
         nonce = secrets.token_urlsafe(16)
         g.csp_nonce = nonce
@@ -371,28 +421,26 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
                 log(f"[Upload] Rejected upload from {client_ip()} (disabled).")
                 abort(403)
 
-            user = get_device_name()
-            file = request.files.get('filetoupload')
-            if file and file.filename:
-                filename = secure_filename(file.filename)
-                if not filename:
-                    log(f"[Upload] Rejected upload from {user}: invalid filename.")
+            try:
+                target_dir = resolve_within(app.config['SHARE_PATH'], request.args.get("path", ""))
+            except UnsafePath:
+                abort(404)
+            if not target_dir.is_dir():
+                abort(404)
+
+            upload = request.files.get('filetoupload')
+            if upload and upload.filename:
+                try:
+                    saved_name = save_upload(upload.stream, upload.filename, target_dir)
+                except UnsafePath:
+                    log(f"[Upload] Rejected upload from {get_device_name()}: unusable file name.")
                     abort(400)
-                if app.config['RENAME_UPLOAD'] and user != client_ip():
-                    name, ext = os.path.splitext(filename)
-                    final_filename = f"{name} (from {user}){ext}"
-                else:
-                    final_filename = filename
-
-                saved_name = unique_filename(app.config['SHARE_PATH'], final_filename)
-                share_path_real = os.path.realpath(app.config['SHARE_PATH'])
-                upload_path_real = os.path.realpath(os.path.join(share_path_real, saved_name))
-                if upload_path_real == share_path_real or not upload_path_real.startswith(share_path_real + os.sep):
-                    log(f"[Security] Blocked potential directory traversal upload from {user} for filename '{saved_name}'")
-                    abort(403)
-
-                file.save(upload_path_real)
-                log(f"[Upload] Success: '{saved_name}' from {user}")
+                except OverflowError:
+                    abort(413)
+                except OSError as error:
+                    log(f"[Error] Upload failed: {error}")
+                    abort(507, "Not enough free disk space for that upload.")
+                log(f"[Upload] Success: '{saved_name}' from {get_device_name()}")
 
         current = request.args.get("path", "")
         try:
