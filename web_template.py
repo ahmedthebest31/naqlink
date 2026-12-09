@@ -11,6 +11,7 @@ HTML_TEMPLATE = """
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <meta name="description" content="Share files with anyone on your local network.">
+    <meta name="csrf-token" content="{{ csrf_token }}">
     <title>{{ title }}</title>
     <style nonce="{{ csp_nonce }}">{% raw %}
         :root, :root[data-theme="light"] {
@@ -345,7 +346,15 @@ HTML_TEMPLATE = """
         }
         .search-clear:hover { background: var(--surface); color: var(--text); }
         .file-list { list-style: none; margin: 0; padding: 0; }
+        .file-item {
+            display: flex;
+            align-items: stretch;
+            gap: 0.5rem;
+        }
         .file-item + .file-item { margin-top: 0.5rem; }
+        .file-item .file-link { flex: 1; min-width: 0; }
+        .row-actions { display: inline-flex; gap: 0.35rem; flex-shrink: 0; }
+        .row-actions .btn-icon { width: 44px; height: auto; }
         .file-link {
             display: flex;
             align-items: center;
@@ -615,6 +624,7 @@ HTML_TEMPLATE = """
                     <button type="button" id="searchClear" class="search-clear" aria-label="Clear search" hidden>&#215;</button>
                 </div>
                 <p class="sr-only" id="searchStatus" role="status" aria-live="polite"></p>
+                <p class="sr-only" id="actionStatus" role="status" aria-live="polite"></p>
                 <nav class="breadcrumbs" aria-label="Folder path">
                     <ol>
                         {% for crumb in crumbs %}
@@ -637,12 +647,32 @@ HTML_TEMPLATE = """
                             <span class="file-name">{{ file.name }}</span>
                             <span class="file-meta">{{ file.modified|human_time }}</span>
                         </a>
+                        {% if allow_delete %}
+                        <div class="row-actions">
+                            <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                            </button>
+                            <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
+                            </button>
+                        </div>
+                        {% endif %}
                         {% else %}
                         <a class="file-link" href="{{ url_for('download_file', filename=file.relative) }}">
                             <span class="icon {{ file.icon }}" aria-hidden="true"></span>
                             <span class="file-name">{{ file.name }}</span>
                             <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
                         </a>
+                        {% if allow_delete %}
+                        <div class="row-actions">
+                            <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+                            </button>
+                            <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
+                            </button>
+                        </div>
+                        {% endif %}
                         {% endif %}
                     </li>
                     {% else %}
@@ -678,6 +708,22 @@ HTML_TEMPLATE = """
 
             function ready(fn) {
                 if (doc.readyState !== 'loading') { fn(); } else { doc.addEventListener('DOMContentLoaded', fn); }
+            }
+
+            function csrfToken() {
+                var meta = doc.querySelector('meta[name="csrf-token"]');
+                return meta ? meta.getAttribute('content') : '';
+            }
+
+            function postJson(url, payload) {
+                return fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+                    body: JSON.stringify(payload)
+                }).then(function (response) {
+                    return response.json().catch(function () { return {}; })
+                        .then(function (body) { return { ok: response.ok, status: response.status, body: body }; });
+                });
             }
 
             ready(function () {
@@ -762,6 +808,50 @@ HTML_TEMPLATE = """
                             searchInput.focus();
                         });
                     }
+                }
+
+                var actionStatus = doc.getElementById('actionStatus');
+                function announce(text) {
+                    if (!actionStatus) { return; }
+                    actionStatus.textContent = '';
+                    window.setTimeout(function () { actionStatus.textContent = text; }, 50);
+                }
+
+                if (fileList && actionStatus) {
+                    fileList.addEventListener('click', function (event) {
+                        var button = event.target.closest ? event.target.closest('[data-action]') : null;
+                        if (!button) { return; }
+                        event.preventDefault();
+                        var path = button.getAttribute('data-path');
+                        var name = button.getAttribute('data-name');
+                        var action = button.getAttribute('data-action');
+                        var row = button.closest('.file-item');
+                        if (action === 'delete') {
+                            if (!window.confirm('Delete ' + name + '?')) { return; }
+                            postJson('/api/delete', { path: path }).then(function (result) {
+                                if (result.ok && row) {
+                                    row.remove();
+                                    announce('Deleted ' + name + '.');
+                                } else {
+                                    announce('Could not delete ' + name + '.');
+                                }
+                            }).catch(function () { announce('Could not delete ' + name + '.'); });
+                        } else if (action === 'rename') {
+                            var newName = window.prompt('New name for ' + name, name);
+                            if (!newName || newName === name) { return; }
+                            postJson('/api/rename', { path: path, name: newName }).then(function (result) {
+                                if (result.ok) {
+                                    var label = row ? row.querySelector('.file-name') : null;
+                                    if (label) { label.textContent = result.body.name || newName; }
+                                    announce('Renamed ' + name + ' to ' + (result.body.name || newName) + '.');
+                                } else if (result.status === 409) {
+                                    announce('A file called ' + newName + ' already exists.');
+                                } else {
+                                    announce('Could not rename ' + name + '.');
+                                }
+                            }).catch(function () { announce('Could not rename ' + name + '.'); });
+                        }
+                    });
                 }
 
                 var uploadCard = doc.getElementById('uploadCard');

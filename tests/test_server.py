@@ -341,3 +341,65 @@ def test_folder_traversal_is_refused(tmp_share):
     client = make_app(tmp_share).test_client()
     assert client.get("/?path=../").status_code == 404
     assert client.get("/?path=..%2f..%2fetc").status_code == 404
+
+
+def test_delete_requires_the_option(tmp_share):
+    with open(os.path.join(tmp_share, "keep.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    client = make_app(tmp_share, allow_upload=True).test_client()
+    resp = client.post("/api/delete", json={"path": "keep.txt"})
+    assert resp.status_code == 403
+    assert os.path.exists(os.path.join(tmp_share, "keep.txt"))
+
+
+def test_delete_removes_the_file(tmp_share):
+    with open(os.path.join(tmp_share, "gone.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    client = make_app(tmp_share, allow_delete=True).test_client()
+    resp = client.post("/api/delete", json={"path": "gone.txt"})
+    assert resp.status_code == 200
+    assert not os.path.exists(os.path.join(tmp_share, "gone.txt"))
+
+
+def test_delete_refuses_to_leave_the_share(tmp_share):
+    outside = tmp_share + "-sibling"
+    os.makedirs(outside, exist_ok=True)
+    client = make_app(tmp_share, allow_delete=True).test_client()
+    assert client.post("/api/delete", json={"path": "../" + os.path.basename(outside)}).status_code == 400
+
+
+def test_rename_keeps_unicode(tmp_share):
+    with open(os.path.join(tmp_share, "old.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    client = make_app(tmp_share, allow_delete=True).test_client()
+    resp = client.post("/api/rename", json={"path": "old.txt", "name": "\u0645\u0644\u0641.txt"})
+    assert resp.status_code == 200
+    assert resp.get_json()["name"] == "\u0645\u0644\u0641.txt"
+    assert os.path.exists(os.path.join(tmp_share, "\u0645\u0644\u0641.txt"))
+
+
+def test_rename_reports_a_name_clash(tmp_share):
+    for name in ("a.txt", "b.txt"):
+        with open(os.path.join(tmp_share, name), "w", encoding="utf-8") as f:
+            f.write("x")
+    client = make_app(tmp_share, allow_delete=True).test_client()
+    assert client.post("/api/rename", json={"path": "a.txt", "name": "b.txt"}).status_code == 409
+
+
+def test_delete_requires_csrf_when_a_password_is_set(tmp_share):
+    with open(os.path.join(tmp_share, "keep.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    app = make_app(tmp_share, password="secret", allow_delete=True)
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    assert client.post("/api/delete", json={"path": "keep.txt"}).status_code == 400
+    token = csrf_from(client.get("/").data)
+    resp = client.post("/api/delete", json={"path": "keep.txt"}, headers={"X-CSRF-Token": token})
+    assert resp.status_code == 200
+
+
+def test_delete_buttons_appear_only_when_allowed(tmp_share):
+    with open(os.path.join(tmp_share, "a.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    assert b'data-action="delete"' not in make_app(tmp_share).test_client().get("/").data
+    assert b'data-action="delete"' in make_app(tmp_share, allow_delete=True).test_client().get("/").data

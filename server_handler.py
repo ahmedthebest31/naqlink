@@ -45,6 +45,8 @@ from storage import (
     human_time,
     list_directory,
     path_is_hidden,
+    remove_entry,
+    rename_entry,
     unique_filename,
 )
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
@@ -430,6 +432,56 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
         log(f"[Access] ({client_ip()}) - GET /files/{filename}")
         return serve_share_file(filename)
+
+    def json_payload() -> dict:
+        return request.get_json(silent=True) or request.form.to_dict()
+
+    @app.post("/api/delete")
+    @login_required
+    def api_delete():
+        if not app.config["ALLOW_DELETE"]:
+            log(f"[Files] Refused a delete from {client_ip()}: deleting is turned off.")
+            abort(403)
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        relative = json_payload().get("path", "")
+        try:
+            remove_entry(app.config["SHARE_PATH"], relative)
+        except UnsafePath:
+            log(f"[Security] Blocked a delete from {client_ip()} for '{relative}'")
+            abort(400)
+        except FileNotFoundError:
+            abort(404)
+        except OSError as e:
+            log(f"[Error] Could not delete '{relative}': {e}")
+            abort(500)
+        log(f"[Files] Deleted '{relative}' for {client_ip()}")
+        return {"ok": True}
+
+    @app.post("/api/rename")
+    @login_required
+    def api_rename():
+        if not app.config["ALLOW_DELETE"]:
+            abort(403)
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        payload = json_payload()
+        relative = payload.get("path", "")
+        new_name = payload.get("name", "")
+        try:
+            target = rename_entry(app.config["SHARE_PATH"], relative, new_name)
+        except UnsafePath:
+            log(f"[Security] Blocked a rename from {client_ip()} for '{relative}'")
+            abort(400)
+        except FileExistsError:
+            abort(409, "A file with that name already exists")
+        except FileNotFoundError:
+            abort(404)
+        except OSError as e:
+            log(f"[Error] Could not rename '{relative}': {e}")
+            abort(500)
+        log(f"[Files] Renamed '{relative}' to '{target.name}' for {client_ip()}")
+        return {"ok": True, "name": target.name}
 
     @app.errorhandler(413)
     def file_too_large(e):
