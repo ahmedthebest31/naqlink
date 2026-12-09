@@ -187,3 +187,26 @@ def test_stop_after_failed_bind_does_not_crash(tmp_share, monkeypatch):
     thread.join(timeout=5)
     assert not thread.is_alive()
     thread.stop()
+
+
+def test_repeated_wrong_passwords_lock_the_client_out(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    for _ in range(5):
+        assert client.post("/login", data={"password": "nope"}).status_code == 401
+    blocked = client.post("/login", data={"password": "secret"})
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+    # Even the right password is refused while the lockout lasts.
+    assert client.get("/").status_code == 302
+
+
+def test_successful_login_resets_the_failure_counter(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    for _ in range(4):
+        client.post("/login", data={"password": "nope"})
+    assert client.post("/login", data={"password": "secret"}).status_code == 302
+    client.post("/logout")
+    for _ in range(4):
+        assert client.post("/login", data={"password": "nope"}).status_code == 401

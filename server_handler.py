@@ -27,7 +27,12 @@ from flask import (
 from PySide6.QtCore import QObject, Signal
 from werkzeug.utils import secure_filename
 
-from security import apply_security_headers, hash_password, verify_password
+from security import (
+    LoginThrottle,
+    apply_security_headers,
+    hash_password,
+    verify_password,
+)
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
 
 SESSION_HOURS = 12
@@ -105,6 +110,8 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     )
     if settings.max_upload_size_mb > 0:
         app.config["MAX_CONTENT_LENGTH"] = settings.max_upload_size_mb * 1024 * 1024
+
+    throttle = LoginThrottle()
 
     def client_ip() -> str:
         return request.remote_addr or "unknown"
@@ -186,17 +193,31 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
         error = ""
         status = 200
+        retry_after = 0
         next_url = safe_next(request.values.get("next")) or ""
         if request.method == "POST":
-            if verify_password(request.form.get("password", ""), app.config["PASSWORD_HASH"]):
+            ip = client_ip()
+            waiting = throttle.locked_for(ip)
+            if waiting > 0:
+                retry_after = int(waiting) + 1
+                log(f"[Auth] Refused a login from {ip}: locked out for {retry_after}s more.")
+                error = f"Too many failed attempts. Try again in {retry_after} seconds."
+                status = 429
+            elif verify_password(request.form.get("password", ""), app.config["PASSWORD_HASH"]):
+                throttle.record_success(ip)
                 session.clear()
                 session["auth"] = True
                 session.permanent = True
-                log(f"[Auth] {client_ip()} signed in.")
+                log(f"[Auth] {ip} signed in.")
                 return redirect(next_url or url_for("index"))
-            log(f"[Auth] Failed login attempt from {client_ip()}.")
-            error = "Wrong password. Try again."
-            status = 401
+            else:
+                locked = throttle.record_failure(ip)
+                if locked:
+                    retry_after = int(locked)
+                    log(f"[Auth] Locked out {ip} for {retry_after}s after repeated failed logins.")
+                log(f"[Auth] Failed login attempt from {ip}.")
+                error = "Wrong password. Try again."
+                status = 401
 
         html = render_template_string(
             LOGIN_TEMPLATE,
@@ -206,7 +227,10 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             next_url=next_url,
             lang=app.config["LANGUAGE"],
         )
-        return Response(html, status=status, mimetype="text/html")
+        response = Response(html, status=status, mimetype="text/html")
+        if retry_after:
+            response.headers["Retry-After"] = str(retry_after)
+        return response
 
     @app.post("/logout")
     def logout():
