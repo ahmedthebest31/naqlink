@@ -78,7 +78,7 @@ Without `libxcb-cursor0` (Qt 6.5+) the window never appears and Qt prints `Could
 
 ### Where settings live
 
-`config.json` in the application data folder: `%LOCALAPPDATA%\localShare` on Windows, and the program's own folder when run from source. The password is stored only as a scrypt hash.
+`config.json` in the application data folder: `%LOCALAPPDATA%\localShare` on Windows, and the program's own folder when run from source. The password is stored only as a scrypt hash. `activity.log` sits next to it and keeps what the window shows, rotated at half a megabyte.
 
 ## 🛠️ Technical Details
 
@@ -95,7 +95,9 @@ Built with:
 
 ## 🔄 Automatic Updates
 
-localShare checks for updates on startup. On Windows, when a new version is available, you can update with one click: the installer downloads automatically and installs silently, then the app restarts. On macOS and Linux, automatic in-app updates are not available yet; download the latest release manually from the Releases page.
+localShare checks for updates on startup. On Windows, when a new version is available, the installer downloads, is checked against the SHA-256 published with the same release, and only then runs silently and restarts the app. If the download does not match, or the release publishes no checksum, the file is deleted and never run, and the window offers the release page so you can download it yourself. On macOS and Linux, in-app updates are not available; download the latest release from the Releases page.
+
+The updater refuses any download link that is not https on a GitHub release host, ignores a version that is not newer than the one you run, and treats the published manifest as untrusted input. It cannot protect you from the repository itself being taken over, since the manifest and the checksum come from the same place.
 
 ## 🧪 Development
 

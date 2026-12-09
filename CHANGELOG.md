@@ -17,6 +17,8 @@ All notable changes to localShare are documented here.
 - Modern Standard Arabic interface with right-to-left layout, for the window and the share page.
 - Optional `.local` name for the share, with a visible fallback to the IP address.
 - Automatic stop after an idle period.
+- The activity log is also written to `activity.log`, rotated at half a megabyte.
+- A busy port offers the next free one instead of only reporting the problem.
 
 ### Changed
 - The password is stored as a scrypt hash and survives a restart; the login is a page with a session cookie instead of HTTP Basic.
@@ -31,6 +33,7 @@ All notable changes to localShare are documented here.
 
 ### Security
 - CSRF token on every state-changing request, a login throttle with an escalating lockout, no server banner, and optional HTTPS with a self-signed certificate.
+- The updater now validates the published manifest, refuses anything but https on a GitHub release host (including every redirect hop), refuses a version that is not strictly newer, checks that the file is a Windows program, and compares its SHA-256 with the checksum published in the same release before running it. A mismatch, a missing checksum or a truncated download means the file is deleted and never run, and the window offers the release page instead.
 
 ### Notes
 - The release build installs the optional zeroconf responder so the `.local` name works out of the box.
