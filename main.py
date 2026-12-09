@@ -18,6 +18,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QDialog,
     QFileDialog,
     QGridLayout,
@@ -33,6 +34,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from network import (
+    WILDCARD,
+    is_reachable_from_network,
+    list_ipv4_addresses,
+)
 from server_handler import ServerSettings, ServerThread
 
 # --- 1. Constants ---
@@ -95,10 +101,11 @@ def load_config():
             config.setdefault("allow_upload", False)
             return config
     return {
-        "language": "en", 
+        "language": "en",
         "theme": "dark_theme.qss",
         "port": 8000,
-        "allow_upload": False
+        "allow_upload": False,
+        "bind_address": WILDCARD,
     }
 
 def save_config(config):
@@ -178,6 +185,7 @@ class LocalShareApp(QMainWindow):
         self.server_thread = None 
         self.setup_ui()
         self.retranslate_ui()
+        self.populate_bind_addresses()
         self.connect_signals() 
         self.load_themes_to_menu()
 
@@ -288,6 +296,19 @@ class LocalShareApp(QMainWindow):
         self.password_label.setVisible(False)
         self.password_edit.setVisible(False)
 
+        self.bind_label = QLabel()
+        self.bind_combo = QComboBox()
+        self.bind_combo.setAccessibleName("Network interface")
+        controls_layout.addWidget(self.bind_label, 6, 0)
+        controls_layout.addWidget(self.bind_combo, 6, 1, 1, 3)
+        self.bind_label.setBuddy(self.bind_combo)
+
+        self.warning_label = QLabel()
+        self.warning_label.setWordWrap(True)
+        self.warning_label.setStyleSheet("color: #B45309; font-weight: 600;")
+        self.warning_label.hide()
+        controls_layout.addWidget(self.warning_label, 7, 0, 1, 4)
+
         self.show_hidden_checkbox = QCheckBox()
         self.show_hidden_checkbox.setChecked(self.config.get("show_hidden", False))
         controls_layout.addWidget(self.show_hidden_checkbox, 5, 2, 1, 2)
@@ -341,9 +362,39 @@ class LocalShareApp(QMainWindow):
         main_layout.addLayout(left_layout, 7) 
         main_layout.addLayout(right_layout, 3) 
 
+    def populate_bind_addresses(self):
+        """Fill the interface dropdown with the addresses this machine has."""
+        current = self.config.get("bind_address", WILDCARD)
+        self.bind_combo.blockSignals(True)
+        self.bind_combo.clear()
+        self.bind_combo.addItem(tr("bind_all_interfaces"), WILDCARD)
+        self.bind_combo.addItem(tr("bind_localhost"), "127.0.0.1")
+        for item in list_ipv4_addresses(include_loopback=False):
+            label = item.address
+            if item.interface:
+                label = f"{item.address} ({item.interface})"
+            self.bind_combo.addItem(label, item.address)
+        index = self.bind_combo.findData(current)
+        self.bind_combo.setCurrentIndex(max(index, 0))
+        self.bind_combo.blockSignals(False)
+        self.update_share_warning()
+
+    def update_share_warning(self):
+        """Warn about the two situations that quietly break the share."""
+        messages = []
+        bind_address = self.bind_combo.currentData() or WILDCARD
+        if bind_address == WILDCARD and not self.password_checkbox.isChecked():
+            messages.append(tr("warning_public_share"))
+        if not is_reachable_from_network():
+            messages.append(tr("warning_no_network"))
+        self.warning_label.setText(" ".join(messages))
+        self.warning_label.setVisible(bool(messages))
+
     def connect_signals(self):
         """Connects all UI signals to their functions."""
         self.password_checkbox.toggled.connect(self.toggle_password_fields)
+        self.password_checkbox.toggled.connect(lambda _checked: self.update_share_warning())
+        self.bind_combo.currentIndexChanged.connect(lambda _index: self.update_share_warning())
         self.start_server_button.clicked.connect(self.start_server)
         self.stop_server_button.clicked.connect(self.stop_server)
         self.select_folder_action.triggered.connect(self.select_folder)
@@ -375,6 +426,7 @@ class LocalShareApp(QMainWindow):
         self.limit_upload_size_checkbox.setText(tr("limit_upload_size_checkbox"))
         self.tls_checkbox.setText(tr("tls_checkbox"))
         self.show_hidden_checkbox.setText(tr("show_hidden_checkbox"))
+        self.bind_label.setText(tr("bind_label"))
         self.upload_size_limit_label.setText(tr("upload_size_limit_label"))
         self.log_label.setText(tr("log_label"))
         self.status_label.setText(tr("status_stopped"))
@@ -416,10 +468,12 @@ class LocalShareApp(QMainWindow):
         if self.limit_upload_size_checkbox.isChecked():
             max_upload_size = self.upload_size_spinbox.value()
 
+        bind_address = self.bind_combo.currentData() or WILDCARD
         self.config["port"] = port
         self.config["allow_upload"] = allow_upload
         self.config["use_tls"] = self.tls_checkbox.isChecked()
         self.config["show_hidden"] = self.show_hidden_checkbox.isChecked()
+        self.config["bind_address"] = bind_address
         save_config(self.config)
 
         self.log(tr("log_server_starting", port))
@@ -429,7 +483,7 @@ class LocalShareApp(QMainWindow):
         settings = ServerSettings(
             port=port,
             share_path=self.share_path,
-            bind_address="0.0.0.0",
+            bind_address=bind_address,
             password=password,
             allow_upload=allow_upload,
             rename_upload=rename_upload,
@@ -494,6 +548,7 @@ class LocalShareApp(QMainWindow):
         self.limit_upload_size_checkbox.setEnabled(not running)
         self.tls_checkbox.setEnabled(not running)
         self.show_hidden_checkbox.setEnabled(not running)
+        self.bind_combo.setEnabled(not running)
         self.upload_size_spinbox.setEnabled(not running and self.limit_upload_size_checkbox.isChecked())
         self.select_folder_action.setEnabled(not running)
         
