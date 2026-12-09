@@ -7,6 +7,14 @@ import pytest
 from server_handler import ServerSettings, ServerThread, create_app, unique_filename
 
 
+def csrf_from(html: bytes) -> str:
+    import re
+
+    match = re.search(rb'name="csrf_token" value="([^"]+)"', html)
+    assert match, "no CSRF token in the page"
+    return match.group(1).decode()
+
+
 @pytest.fixture
 def tmp_share():
     with tempfile.TemporaryDirectory() as d:
@@ -141,8 +149,10 @@ def test_logout_clears_the_session(tmp_share):
     app = make_app(tmp_share, password="secret")
     client = app.test_client()
     client.post("/login", data={"password": "secret"})
-    assert client.get("/").status_code == 200
-    client.post("/logout")
+    page = client.get("/")
+    assert page.status_code == 200
+    token = csrf_from(page.data)
+    client.post("/logout", data={"csrf_token": token})
     assert client.get("/").status_code == 302
 
 
@@ -210,3 +220,48 @@ def test_successful_login_resets_the_failure_counter(tmp_share):
     client.post("/logout")
     for _ in range(4):
         assert client.post("/login", data={"password": "nope"}).status_code == 401
+
+
+def test_upload_without_csrf_token_is_rejected(tmp_share):
+    app = make_app(tmp_share, password="secret", allow_upload=True)
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    data = {"filetoupload": (io.BytesIO(b"payload"), "x.txt")}
+    resp = client.post("/", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 400
+    assert not os.path.exists(os.path.join(tmp_share, "x.txt"))
+
+
+def test_upload_with_csrf_token_is_accepted(tmp_share):
+    app = make_app(tmp_share, password="secret", allow_upload=True)
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    token = csrf_from(client.get("/").data)
+    data = {"filetoupload": (io.BytesIO(b"payload"), "x.txt"), "csrf_token": token}
+    resp = client.post("/", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert os.path.exists(os.path.join(tmp_share, "x.txt"))
+
+
+def test_csrf_token_from_header_is_accepted(tmp_share):
+    app = make_app(tmp_share, password="secret", allow_upload=True)
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    token = csrf_from(client.get("/").data)
+    data = {"filetoupload": (io.BytesIO(b"payload"), "y.txt")}
+    resp = client.post(
+        "/",
+        data=data,
+        content_type="multipart/form-data",
+        headers={"X-CSRF-Token": token},
+    )
+    assert resp.status_code == 200
+    assert os.path.exists(os.path.join(tmp_share, "y.txt"))
+
+
+def test_logout_requires_csrf_token(tmp_share):
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    assert client.post("/logout").status_code == 400
+    assert client.get("/").status_code == 200

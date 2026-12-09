@@ -158,6 +158,8 @@ HTML_TEMPLATE = """
             color: var(--text);
         }
         .brand svg { flex-shrink: 0; }
+        .signout-form { margin: 0; }
+        .signout-form .btn { min-height: 40px; padding: 0.25rem 0.875rem; font-size: 0.875rem; }
         .header-actions {
             display: inline-flex;
             align-items: center;
@@ -528,6 +530,12 @@ HTML_TEMPLATE = """
             </span>
             <span class="header-actions">
                 <span class="status">Online</span>
+                {% if password_enabled %}
+                <form method="post" action="{{ url_for('logout') }}" class="signout-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button type="submit" class="btn btn-secondary">Sign out</button>
+                </form>
+                {% endif %}
                 <button type="button" id="themeToggle" class="btn-icon" aria-pressed="false" aria-label="Switch to dark mode">
                     <svg id="iconSun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="4"></circle>
@@ -556,7 +564,8 @@ HTML_TEMPLATE = """
             {% if allow_upload %}
             <section class="card" id="uploadCard" aria-labelledby="upload-heading">
                 <h2 class="card-title" id="upload-heading">Upload File</h2>
-                <form method="post" enctype="multipart/form-data">
+                <form method="post" enctype="multipart/form-data" id="uploadForm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label for="filetoupload">Choose a file to upload</label>
                     <div class="upload-row">
                         <input type="file" name="filetoupload" id="filetoupload" required>

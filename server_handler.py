@@ -30,6 +30,8 @@ from werkzeug.utils import secure_filename
 from security import (
     LoginThrottle,
     apply_security_headers,
+    csrf_token_is_valid,
+    ensure_csrf_token,
     hash_password,
     verify_password,
 )
@@ -132,6 +134,17 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             return Response("Login required", 401, mimetype="text/plain")
         return wrapped
 
+    def csrf_ok() -> bool:
+        """State-changing requests must carry the token from this session.
+
+        Only meaningful when a session exists at all: with no password there
+        is no ambient credential for another page to borrow.
+        """
+        if not password_required():
+            return True
+        token = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token")
+        return csrf_token_is_valid(session, token)
+
     def safe_next(target: str | None) -> str | None:
         """Only follow same-origin relative redirects."""
         if not target or not target.startswith("/") or target.startswith("//"):
@@ -174,6 +187,8 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             "allow_upload": app.config["ALLOW_UPLOAD"],
             "allow_delete": app.config["ALLOW_DELETE"],
             "lang": app.config["LANGUAGE"],
+            "csrf_token": ensure_csrf_token(session),
+            "password_enabled": password_required(),
         }
         context.update(extra)
         return context
@@ -234,6 +249,8 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
     @app.post("/logout")
     def logout():
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
         session.clear()
         log(f"[Auth] {client_ip()} signed out.")
         return redirect(url_for("login"))
@@ -245,6 +262,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             log(f"[Access] ({client_ip()}) - GET /")
 
         if request.method == 'POST':
+            if not csrf_ok():
+                log(f"[Security] Rejected a request from {client_ip()} with a bad CSRF token.")
+                abort(400, "Bad CSRF token")
             if not app.config['ALLOW_UPLOAD']:
                 log(f"[Upload] Rejected upload from {client_ip()} (disabled).")
                 abort(403)
