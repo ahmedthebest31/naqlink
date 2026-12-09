@@ -7,6 +7,7 @@ import mimetypes
 import os
 import secrets
 import socket
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -353,9 +354,9 @@ class ServerThread(threading.Thread):
             from werkzeug.serving import make_server
 
             class Server(threading.Thread):
-                def __init__(self, app, host, port):
+                def __init__(self, app, host, port, ssl_context=None):
                     super().__init__()
-                    self.srv = make_server(host, port, app, threaded=True)
+                    self.srv = make_server(host, port, app, threaded=True, ssl_context=ssl_context)
                     self.ctx = app.app_context()
                     self.ctx.push()
 
@@ -366,7 +367,10 @@ class ServerThread(threading.Thread):
                     self.srv.shutdown()
 
             ip = self.get_local_ip()
-            self.server = Server(self.flask_app, self.settings.bind_address, self.port)
+            ssl_context = self._build_ssl_context(ip)
+            if ssl_context is False:
+                return
+            self.server = Server(self.flask_app, self.settings.bind_address, self.port, ssl_context)
             self.signals.server_started.emit(ip, self.port)
             self.server.start()
             self.server.join()
@@ -380,6 +384,22 @@ class ServerThread(threading.Thread):
             self.signals.log_message.emit(f"[Error] {e}")
         finally:
             self.signals.server_stopped.emit()
+
+    def _build_ssl_context(self, primary_ip):
+        """Return a werkzeug ssl_context tuple, None for plain HTTP, or False on failure."""
+        if not self.settings.use_tls:
+            return None
+        from tls import ensure_certificate
+
+        cert_dir = self.settings.cert_dir or os.path.join(tempfile.gettempdir(), "localshare-certs")
+        hosts = [primary_ip, self.get_local_ip()]
+        try:
+            cert_path, key_path = ensure_certificate(cert_dir, hosts)
+        except Exception as e:
+            self.signals.log_message.emit(f"[Error] Could not create a TLS certificate: {e}")
+            return False
+        self.signals.log_message.emit(f"[Info] HTTPS enabled, certificate at {cert_path}")
+        return (cert_path, key_path)
 
     def stop(self):
         if self.server is not None and self.server.is_alive():

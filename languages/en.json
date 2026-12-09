@@ -43,6 +43,7 @@
     "password_label": "Password:",
 
     "allow_upload_checkbox": "Allow Uploads",
+    "tls_checkbox": "Use HTTPS (self-signed certificate)",
     "rename_uploads_checkbox": "Rename uploads with device name",
     "limit_upload_size_checkbox": "Limit upload file size",
     "upload_size_limit_label": "Size limit (MB):",

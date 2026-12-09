@@ -288,6 +288,10 @@ class LocalShareApp(QMainWindow):
         self.password_label.setVisible(False)
         self.password_edit.setVisible(False)
 
+        self.tls_checkbox = QCheckBox()
+        self.tls_checkbox.setChecked(self.config.get("use_tls", False))
+        controls_layout.addWidget(self.tls_checkbox, 4, 2, 1, 2)
+
         self.limit_upload_size_checkbox = QCheckBox()
         controls_layout.addWidget(self.limit_upload_size_checkbox, 4, 0, 1, 2)
 
@@ -365,6 +369,7 @@ class LocalShareApp(QMainWindow):
         self.allow_upload_checkbox.setText(tr("allow_upload_checkbox")) 
         self.rename_uploads_checkbox.setText(tr("rename_uploads_checkbox")) 
         self.limit_upload_size_checkbox.setText(tr("limit_upload_size_checkbox"))
+        self.tls_checkbox.setText(tr("tls_checkbox"))
         self.upload_size_limit_label.setText(tr("upload_size_limit_label"))
         self.log_label.setText(tr("log_label"))
         self.status_label.setText(tr("status_stopped"))
@@ -408,6 +413,7 @@ class LocalShareApp(QMainWindow):
 
         self.config["port"] = port
         self.config["allow_upload"] = allow_upload
+        self.config["use_tls"] = self.tls_checkbox.isChecked()
         save_config(self.config)
 
         self.log(tr("log_server_starting", port))
@@ -422,6 +428,8 @@ class LocalShareApp(QMainWindow):
             allow_upload=allow_upload,
             rename_upload=rename_upload,
             max_upload_size_mb=max_upload_size,
+            use_tls=self.tls_checkbox.isChecked(),
+            cert_dir=str(DATA_DIR),
             language=self.config.get("language", "en"),
         )
         self.server_thread = ServerThread(settings)
@@ -438,7 +446,8 @@ class LocalShareApp(QMainWindow):
         
     def on_server_started(self, ip, port):
         """Callback when the server thread confirms it has started."""
-        url = f"http://{ip}:{port}"
+        scheme = "https" if self.tls_checkbox.isChecked() else "http"
+        url = f"{scheme}://{ip}:{port}"
         self.log(tr("log_server_started", url))
         self.status_label.setText(tr("status_running", url))
         self.url_edit.setText(url)
@@ -476,6 +485,7 @@ class LocalShareApp(QMainWindow):
         self.allow_upload_checkbox.setEnabled(not running) 
         self.rename_uploads_checkbox.setEnabled(not running) 
         self.limit_upload_size_checkbox.setEnabled(not running)
+        self.tls_checkbox.setEnabled(not running)
         self.upload_size_spinbox.setEnabled(not running and self.limit_upload_size_checkbox.isChecked())
         self.select_folder_action.setEnabled(not running)
         
