@@ -1,4 +1,11 @@
 # main.py
+"""localShare desktop window.
+
+The window is built for a screen reader first: every control has a label tied
+to it, the status is announced as text, and everything the window does is also
+on a menu or a tray entry, so nothing depends on seeing where something is.
+"""
+
 import io
 import json
 import os
@@ -13,45 +20,48 @@ from PySide6.QtGui import (
     QGuiApplication,
     QIcon,
     QImage,
+    QKeySequence,
     QPixmap,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
-    QGridLayout,
+    QFormLayout,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
-    QSpinBox,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
-from network import (
-    WILDCARD,
-    is_reachable_from_network,
-    list_ipv4_addresses,
-)
-from server_handler import ServerSettings, ServerThread
+from app_settings import AppConfig
+from network import WILDCARD, is_reachable_from_network
+from server_handler import ServerThread
 
 # --- 1. Constants ---
 APP_VERSION = "1.0.0"
-GITHUB_REPO_URL = "https://github.com/ahmedthebest31/localShare" 
+GITHUB_REPO_URL = "https://github.com/ahmedthebest31/localShare"
+
 
 def get_app_version() -> str:
     """Return the installed version, falling back to the constant when frozen."""
     try:
         import importlib.metadata
+
         return importlib.metadata.version("localshare")
     except Exception:
         return APP_VERSION
+
 
 class PathProvider:
     """Resolves resource and data directories for both source and frozen runs."""
@@ -72,11 +82,14 @@ class PathProvider:
     @classmethod
     def data_dir(cls) -> Path:
         if cls.is_frozen():
-            base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+            base = QStandardPaths.writableLocation(
+                QStandardPaths.StandardLocation.AppDataLocation
+            )
             data = Path(base)
             data.mkdir(parents=True, exist_ok=True)
             return data
         return Path(__file__).resolve().parent
+
 
 QCoreApplication.setApplicationName("localShare")
 
@@ -88,34 +101,22 @@ THEMES_DIR = str(RESOURCE_DIR / "themes")
 ICON_PATH = RESOURCE_DIR / "assets" / "icon_64.png"
 
 TRANSLATIONS = {}
-CURRENT_LANG = "en" 
+CURRENT_LANG = "en"
 
-# --- 2. Boilerplate Functions ---
-def load_config():
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            config = json.load(f)
-            config.setdefault("language", "en")
-            config.setdefault("theme", "dark_theme.qss")
-            config.setdefault("port", 8000)
-            config.setdefault("allow_upload", False)
-            return config
-    return {
-        "language": "en",
-        "theme": "dark_theme.qss",
-        "port": 8000,
-        "allow_upload": False,
-        "bind_address": WILDCARD,
-    }
 
-def save_config(config):
+# --- 2. Config and translation helpers ---
+def load_config() -> AppConfig:
+    return AppConfig.load(CONFIG_FILE)
+
+
+def save_config(config: AppConfig) -> None:
     try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(config, f, indent=4)
-    except OSError as e:
-        print(f"[Error] Could not save config to {CONFIG_FILE}: {e}")
+        config.save(CONFIG_FILE)
+    except OSError as error:
+        print(f"[Error] Could not save config to {CONFIG_FILE}: {error}")
 
-def load_translations():
+
+def load_translations() -> None:
     global CURRENT_LANG
     if not os.path.exists(LANGUAGES_DIR):
         print("Warning: 'languages' directory not found.")
@@ -124,443 +125,636 @@ def load_translations():
         if filename.endswith(".json"):
             lang_code = filename.split(".")[0]
             try:
-                with open(os.path.join(LANGUAGES_DIR, filename), "r", encoding="utf-8") as f:
+                with open(
+                    os.path.join(LANGUAGES_DIR, filename), "r", encoding="utf-8"
+                ) as f:
                     TRANSLATIONS[lang_code] = json.load(f)
-            except Exception as e:
-                print(f"Failed to load language {lang_code}: {e}")
-    CURRENT_LANG = load_config().get("language", "en")
+            except Exception as error:
+                print(f"Failed to load language {lang_code}: {error}")
+    CURRENT_LANG = load_config().language
+
+
+def available_languages() -> list[str]:
+    """Only offer a language that really has a file behind it."""
+    try:
+        found = sorted(
+            name.split(".")[0]
+            for name in os.listdir(LANGUAGES_DIR)
+            if name.endswith(".json")
+        )
+    except OSError:
+        return ["en"]
+    return found or ["en"]
+
 
 def tr(key, *args):
-    text = TRANSLATIONS.get(CURRENT_LANG, {}).get(key, TRANSLATIONS.get("en", {}).get(key))
+    text = TRANSLATIONS.get(CURRENT_LANG, {}).get(
+        key, TRANSLATIONS.get("en", {}).get(key)
+    )
     if text is None:
-        text = key 
+        text = key
     try:
         return text.format(*args)
-    except (IndexError, KeyError, TypeError):
-        return text 
+    except IndexError, KeyError, TypeError:
+        return text
 
-# --- 3. About Dialog ---
+
+def is_rtl(language: str) -> bool:
+    return language in {"ar", "he", "fa", "ur"}
+
+
+def apply_layout_direction(app: QApplication, language: str) -> None:
+    """Right-to-left languages mirror the whole window."""
+    layout = app.layoutDirection()
+    wanted = (
+        Qt.LayoutDirection.RightToLeft
+        if is_rtl(language)
+        else Qt.LayoutDirection.LeftToRight
+    )
+    if layout != wanted:
+        app.setLayoutDirection(wanted)
+
+
+# --- 3. About dialog ---
 class AboutDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("dialog_title_about"))
-        self.setFixedSize(400, 250)
-        self.setAccessibleName(tr("dialog_title_about") + " Dialog")
+        self.setMinimumWidth(420)
+        self.setAccessibleName(tr("dialog_title_about"))
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        name_label = QLabel(f"<b>{tr('app_name')}</b>")
-        layout.addWidget(name_label)
-        version_label = QLabel(f"<b>{tr('about_dialog_version', get_app_version())}</b>")
-        layout.addWidget(version_label)
-        description_label = QLabel(tr("about_dialog_description_text"))
-        description_label.setWordWrap(True)
-        layout.addWidget(description_label)
-        developer_label = QLabel(f"{tr('about_dialog_developer')}: Ahmed Samy")
-        layout.addWidget(developer_label)
-        email_label = QLabel('<a href="mailto:ahmedthebest31@gmail.com">ahmedthebest31@gmail.com</a>')
-        email_label.setOpenExternalLinks(True)
-        layout.addWidget(email_label)
+        layout.addWidget(QLabel(f"<b>{tr('app_name')}</b>"))
+        layout.addWidget(
+            QLabel(f"<b>{tr('about_dialog_version', get_app_version())}</b>")
+        )
+        description = QLabel(tr("about_dialog_description_text"))
+        description.setWordWrap(True)
+        layout.addWidget(description)
+        layout.addWidget(QLabel(f"{tr('about_dialog_developer')}: Ahmed Samy"))
+        email = QLabel(
+            '<a href="mailto:ahmedthebest31@gmail.com">ahmedthebest31@gmail.com</a>'
+        )
+        email.setOpenExternalLinks(True)
+        layout.addWidget(email)
         layout.addStretch()
-        close_button = QPushButton(tr("about_dialog_close_button"))
-        close_button.clicked.connect(self.accept)
-        button_layout = QHBoxLayout()
-        button_layout.addStretch()
-        button_layout.addWidget(close_button)
-        button_layout.addStretch()
-        layout.addLayout(button_layout)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        layout.addWidget(buttons)
 
-# --- 4. Main Application Window ---
+
+# --- 4. First run ---
+class FirstRunDialog(QDialog):
+    """Says plainly what the program does before it does it."""
+
+    def __init__(self, config: AppConfig, parent=None):
+        super().__init__(parent)
+        self.config = config
+        self.setWindowTitle(tr("first_run_title"))
+        self.setMinimumWidth(560)
+        self.setAccessibleName(tr("first_run_title"))
+        layout = QVBoxLayout(self)
+
+        title = QLabel(f"<b>{tr('first_run_heading')}</b>")
+        title.setWordWrap(True)
+        layout.addWidget(title)
+
+        warning = QLabel(tr("first_run_warning"))
+        warning.setWordWrap(True)
+        warning.setStyleSheet("font-size: 14px;")
+        layout.addWidget(warning)
+
+        folder_box = QGroupBox(tr("first_run_folder_group"))
+        folder_form = QFormLayout(folder_box)
+        folder_row = QWidget()
+        folder_layout = QHBoxLayout(folder_row)
+        folder_layout.setContentsMargins(0, 0, 0, 0)
+        self.folder_edit = QLineEdit(config.share_folder or str(Path.home()))
+        self.browse_button = QPushButton(tr("settings_browse"))
+        self.browse_button.clicked.connect(self._pick_folder)
+        folder_layout.addWidget(self.folder_edit)
+        folder_layout.addWidget(self.browse_button)
+        self.folder_label = QLabel(tr("settings_folder"))
+        self.folder_label.setBuddy(self.folder_edit)
+        folder_form.addRow(self.folder_label, folder_row)
+        layout.addWidget(folder_box)
+
+        lock_box = QGroupBox(tr("first_run_password_group"))
+        lock_form = QFormLayout(lock_box)
+        self.password_check = QCheckBox(tr("first_run_password_check"))
+        self.password_check.setChecked(False)
+        self.password_edit = QLineEdit()
+        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.password_edit.setEnabled(False)
+        self.password_check.toggled.connect(self._toggle_password)
+        self.password_label = QLabel(tr("password_label"))
+        self.password_label.setBuddy(self.password_edit)
+        self.password_hint = QLabel(tr("first_run_password_hint"))
+        self.password_hint.setWordWrap(True)
+        lock_form.addRow(self.password_check)
+        lock_form.addRow(self.password_label, self.password_edit)
+        lock_form.addRow(self.password_hint)
+        layout.addWidget(lock_box)
+
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            tr("first_run_continue")
+        )
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+
+    def _pick_folder(self):
+        chosen = QFileDialog.getExistingDirectory(
+            self, tr("settings_folder"), self.folder_edit.text() or str(Path.home())
+        )
+        if chosen:
+            self.folder_edit.setText(chosen)
+
+    def _toggle_password(self, checked):
+        self.password_edit.setEnabled(checked)
+        if checked:
+            self.password_edit.setFocus()
+
+    def apply(self) -> bool:
+        """Write the answers into the config. False when the input is unusable."""
+        folder = self.folder_edit.text().strip()
+        if folder and not os.path.isdir(folder):
+            QMessageBox.warning(
+                self, tr("dialog_title_error"), tr("settings_folder_missing")
+            )
+            return False
+        if self.password_check.isChecked() and not self.password_edit.text():
+            QMessageBox.warning(
+                self, tr("dialog_title_error"), tr("msg_password_empty")
+            )
+            return False
+        self.config.share_folder = folder
+        if self.password_check.isChecked():
+            self.config.set_password(self.password_edit.text())
+        return True
+
+
+# --- 5. Main window ---
 class LocalShareApp(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        
+    def __init__(self, config: AppConfig | None = None, parent=None):
+        super().__init__(parent)
         global CURRENT_LANG
-        self.config = load_config() 
-        CURRENT_LANG = self.config.get("language", "en")
-        
-        self.apply_theme(self.config.get("theme", "dark_theme.qss"))
+        self.config = config if config is not None else load_config()
+        CURRENT_LANG = self.config.language
+        self.share_path = self.config.share_folder or None
+        self.server_thread = None
+        self.tray_icon: QSystemTrayIcon | None = None
+        self._quit_requested = False
+
+        self.apply_theme(self.config.theme)
         self.setWindowTitle(tr("app_name"))
-        self.resize(1000, 700) 
-        self.share_path = None 
-        self.server_thread = None 
+        self.resize(980, 660)
         self.setup_ui()
         self.retranslate_ui()
-        self.populate_bind_addresses()
-        self.connect_signals() 
+        self.connect_signals()
         self.load_themes_to_menu()
+        self.set_ui_state(running=False)
+        self.update_share_warning()
+        self.setup_tray()
 
         from update_manager import UpdateManager
-        self.update_manager = UpdateManager(self, tr, load_config, save_config, get_app_version())
+
+        self.update_manager = UpdateManager(
+            self, tr, load_config, save_config, get_app_version()
+        )
         self.update_manager.check_for_updates(silent=True)
-    
+
+    # -- menus --------------------------------------------------------------
     def setup_menubar(self):
         menubar = self.menuBar()
         menubar.clear()
         file_menu = menubar.addMenu(tr("menu_file"))
-        self.select_folder_action = file_menu.addAction(tr("menu_file_select_folder")) 
+        self.select_folder_action = file_menu.addAction(tr("menu_file_select_folder"))
+        self.select_folder_action.setShortcut(QKeySequence.StandardKey.Open)
+        self.open_page_action = file_menu.addAction(tr("menu_file_open_page"))
         file_menu.addSeparator()
         exit_action = file_menu.addAction(tr("menu_file_exit"))
-        exit_action.triggered.connect(self.close)
+        exit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        exit_action.triggered.connect(self.quit_application)
+
         settings_menu = menubar.addMenu(tr("menu_settings"))
+        self.settings_action = settings_menu.addAction(tr("settings_title"))
+        self.settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        self.settings_action.triggered.connect(self.show_settings)
         self.themes_menu = settings_menu.addMenu(tr("menu_settings_themes"))
         self.language_menu = settings_menu.addMenu(tr("menu_settings_language"))
         lang_group = QActionGroup(self)
         lang_group.setExclusive(True)
-        for lang_code, translations in sorted(TRANSLATIONS.items()):
-            lang_name = translations.get("lang_name", lang_code)
-            action = self.language_menu.addAction(lang_name)
+        for lang_code in available_languages():
+            action = self.language_menu.addAction(language_name(lang_code))
             action.setCheckable(True)
-            action.triggered.connect(lambda checked, lang=lang_code: self.change_language(lang))
+            action.setChecked(lang_code == CURRENT_LANG)
+            action.triggered.connect(
+                lambda checked=False, lang=lang_code: self.change_language(lang)
+            )
             lang_group.addAction(action)
-            if lang_code == CURRENT_LANG:
-                action.setChecked(True)
+
         help_menu = menubar.addMenu(tr("menu_help"))
         about_action = help_menu.addAction(tr("about_action"))
         about_action.triggered.connect(self.show_about_dialog)
-        check_for_updates_action = help_menu.addAction(tr("check_for_updates_action"))
-        check_for_updates_action.triggered.connect(self.check_for_updates)
+        check_action = help_menu.addAction(tr("check_for_updates_action"))
+        check_action.triggered.connect(self.check_for_updates)
         help_menu.addSeparator()
         github_action = help_menu.addAction(tr("about_dialog_github"))
-        github_action.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(GITHUB_REPO_URL)))
+        github_action.triggered.connect(
+            lambda: QDesktopServices.openUrl(QUrl(GITHUB_REPO_URL))
+        )
 
     def load_themes_to_menu(self):
         self.themes_menu.clear()
-        current_theme = self.config.get("theme", "dark_theme.qss")
-        theme_group = QActionGroup(self)
-        theme_group.setExclusive(True)
+        current = self.config.theme
+        group = QActionGroup(self)
+        group.setExclusive(True)
         try:
-            theme_files = [f for f in os.listdir(THEMES_DIR) if f.endswith(".qss")]
-            for filename in sorted(theme_files):
-                theme_name = os.path.splitext(filename)[0].replace("_", " ").title()
-                action = self.themes_menu.addAction(theme_name)
-                action.setCheckable(True)
-                action.triggered.connect(lambda checked, file=filename: self.change_theme(file))
-                theme_group.addAction(action)
-                if filename == current_theme:
-                    action.setChecked(True)
-        except Exception as e:
-            QMessageBox.critical(self, tr("dialog_title_error"), f"Could not load themes: {e}")
+            theme_files = sorted(
+                f for f in os.listdir(THEMES_DIR) if f.endswith(".qss")
+            )
+        except OSError as error:
+            QMessageBox.critical(
+                self, tr("dialog_title_error"), f"Could not load themes: {error}"
+            )
+            return
+        for filename in theme_files:
+            action = self.themes_menu.addAction(theme_name(filename))
+            action.setCheckable(True)
+            action.setChecked(filename == current)
+            action.triggered.connect(
+                lambda checked=False, file=filename: self.change_theme(file)
+            )
+            group.addAction(action)
 
     def change_theme(self, theme_file):
         self.apply_theme(theme_file)
-        self.config["theme"] = theme_file
+        self.config.theme = theme_file
         save_config(self.config)
+        self.load_themes_to_menu()
 
     def apply_theme(self, theme_file):
         theme_path = os.path.join(THEMES_DIR, theme_file)
         try:
-            with open(theme_path, "r", encoding="utf-8") as f:
-                style_sheet = f.read()
-            QApplication.instance().setStyleSheet(style_sheet)
+            with open(theme_path, "r", encoding="utf-8") as handle:
+                QApplication.instance().setStyleSheet(handle.read())
         except FileNotFoundError:
             print(f"Warning: Theme file not found at {theme_path}. Using default.")
             QApplication.instance().setStyleSheet("")
-        except Exception as e:
-            QMessageBox.critical(self, tr("dialog_title_error"), f"Could not apply theme: {e}")
+        except OSError as error:
+            QMessageBox.critical(
+                self, tr("dialog_title_error"), f"Could not apply theme: {error}"
+            )
 
+    # -- layout -------------------------------------------------------------
     def setup_ui(self):
-        """Sets up the UI for localShare with proper accessibility."""
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QHBoxLayout(central_widget)
-        left_layout = QVBoxLayout()
-        controls_layout = QGridLayout()
-        self.start_server_button = QPushButton()
-        self.start_server_button.setMinimumHeight(40)
-        controls_layout.addWidget(self.start_server_button, 0, 0, 1, 2)
-        self.stop_server_button = QPushButton()
-        self.stop_server_button.setMinimumHeight(40)
-        self.stop_server_button.setEnabled(False) 
-        controls_layout.addWidget(self.stop_server_button, 0, 2, 1, 2)
-        self.port_label = QLabel()
-        self.port_spinbox = QSpinBox()
-        self.port_spinbox.setRange(1024, 65535)
-        self.port_spinbox.setValue(self.config.get("port", 8000))
-        controls_layout.addWidget(self.port_label, 1, 0)
-        controls_layout.addWidget(self.port_spinbox, 1, 1)
-        self.port_label.setBuddy(self.port_spinbox) 
-        self.allow_upload_checkbox = QCheckBox()
-        self.allow_upload_checkbox.setChecked(self.config.get("allow_upload", False))
-        controls_layout.addWidget(self.allow_upload_checkbox, 1, 2, 1, 2)
-        self.rename_uploads_checkbox = QCheckBox()
-        self.rename_uploads_checkbox.setChecked(True) 
-        controls_layout.addWidget(self.rename_uploads_checkbox, 2, 2, 1, 2)
-        self.password_checkbox = QCheckBox() 
-        controls_layout.addWidget(self.password_checkbox, 2, 0, 1, 2)
-        self.password_label = QLabel()
-        self.password_edit = QLineEdit()
-        self.password_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        controls_layout.addWidget(self.password_label, 3, 0) 
-        controls_layout.addWidget(self.password_edit, 3, 1, 1, 3) 
-        self.password_label.setBuddy(self.password_edit) 
-        self.password_label.setVisible(False)
-        self.password_edit.setVisible(False)
+        central = QWidget()
+        self.setCentralWidget(central)
+        outer = QVBoxLayout(central)
+        outer.setSpacing(12)
 
-        self.bind_label = QLabel()
-        self.bind_combo = QComboBox()
-        self.bind_combo.setAccessibleName("Network interface")
-        controls_layout.addWidget(self.bind_label, 6, 0)
-        controls_layout.addWidget(self.bind_combo, 6, 1, 1, 3)
-        self.bind_label.setBuddy(self.bind_combo)
+        folder_box = QGroupBox(tr("group_folder"))
+        folder_row = QHBoxLayout(folder_box)
+        self.folder_edit = QLineEdit(self.share_path or "")
+        self.folder_edit.setReadOnly(True)
+        self.folder_label = QLabel(tr("settings_folder"))
+        self.folder_label.setBuddy(self.folder_edit)
+        self.choose_folder_button = QPushButton(tr("choose_folder_button"))
+        self.choose_folder_button.setMinimumHeight(34)
+        folder_row.addWidget(self.folder_label)
+        folder_row.addWidget(self.folder_edit, 1)
+        folder_row.addWidget(self.choose_folder_button)
+        outer.addWidget(folder_box)
+
+        action_row = QHBoxLayout()
+        self.start_server_button = QPushButton()
+        self.start_server_button.setMinimumHeight(44)
+        self.start_server_button.setDefault(True)
+        self.stop_server_button = QPushButton()
+        self.stop_server_button.setMinimumHeight(44)
+        action_row.addWidget(self.start_server_button, 1)
+        action_row.addWidget(self.stop_server_button, 1)
+        outer.addLayout(action_row)
+
+        self.status_label = QLabel()
+        self.status_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+        self.status_label.setWordWrap(True)
+        self.status_label.setAccessibleName(tr("status_label_name"))
+        outer.addWidget(self.status_label)
+
+        url_box = QGroupBox(tr("group_address"))
+        url_row = QHBoxLayout(url_box)
+        self.url_label = QLabel(tr("url_label"))
+        self.url_edit = QLineEdit()
+        self.url_edit.setReadOnly(True)
+        self.url_label.setBuddy(self.url_edit)
+        self.copy_url_button = QPushButton(tr("copy_url_button"))
+        self.open_page_button = QPushButton(tr("open_page_button"))
+        url_row.addWidget(self.url_label)
+        url_row.addWidget(self.url_edit, 1)
+        url_row.addWidget(self.copy_url_button)
+        url_row.addWidget(self.open_page_button)
+        outer.addWidget(url_box)
+
+        self.alias_label = QLabel()
+        self.alias_label.setWordWrap(True)
+        outer.addWidget(self.alias_label)
 
         self.warning_label = QLabel()
         self.warning_label.setWordWrap(True)
         self.warning_label.setStyleSheet("color: #B45309; font-weight: 600;")
         self.warning_label.hide()
-        controls_layout.addWidget(self.warning_label, 7, 0, 1, 4)
+        outer.addWidget(self.warning_label)
 
-        self.show_hidden_checkbox = QCheckBox()
-        self.show_hidden_checkbox.setChecked(self.config.get("show_hidden", False))
-        controls_layout.addWidget(self.show_hidden_checkbox, 5, 2, 1, 2)
+        quick_row = QHBoxLayout()
+        self.allow_upload_checkbox = QCheckBox()
+        self.allow_upload_checkbox.setChecked(self.config.allow_upload)
+        self.password_checkbox = QCheckBox()
+        self.password_checkbox.setChecked(self.config.password_required)
+        self.settings_button = QPushButton(tr("settings_title"))
+        quick_row.addWidget(self.allow_upload_checkbox)
+        quick_row.addWidget(self.password_checkbox)
+        quick_row.addStretch()
+        quick_row.addWidget(self.settings_button)
+        outer.addLayout(quick_row)
 
-        self.tls_checkbox = QCheckBox()
-        self.tls_checkbox.setChecked(self.config.get("use_tls", False))
-        controls_layout.addWidget(self.tls_checkbox, 4, 2, 1, 2)
-
-        self.limit_upload_size_checkbox = QCheckBox()
-        controls_layout.addWidget(self.limit_upload_size_checkbox, 4, 0, 1, 2)
-
-        self.upload_size_limit_label = QLabel()
-        self.upload_size_spinbox = QSpinBox()
-        self.upload_size_spinbox.setRange(1, 1024) # 1MB to 1GB
-        self.upload_size_spinbox.setValue(16) # Default to 16MB
-        self.upload_size_spinbox.setSuffix(" MB")
-        controls_layout.addWidget(self.upload_size_limit_label, 5, 0)
-        controls_layout.addWidget(self.upload_size_spinbox, 5, 1)
-        self.upload_size_limit_label.setBuddy(self.upload_size_spinbox)
-        self.upload_size_limit_label.setVisible(False)
-        self.upload_size_spinbox.setVisible(False)
-
-        left_layout.addLayout(controls_layout)
-        self.log_label = QLabel()
-        left_layout.addWidget(self.log_label)
+        log_box = QGroupBox(tr("log_label"))
+        log_layout = QHBoxLayout(log_box)
         self.log_display = QPlainTextEdit()
         self.log_display.setReadOnly(True)
-        left_layout.addWidget(self.log_display) 
-        self.log_label.setBuddy(self.log_display) 
-        right_layout = QVBoxLayout()
-        right_layout.setSpacing(20)
-        self.status_label = QLabel()
-        self.status_label.setStyleSheet("font-size: 16px; font-weight: bold;")
-        right_layout.addWidget(self.status_label)
-        self.url_label = QLabel()
-        self.url_edit = QLineEdit()
-        self.url_edit.setReadOnly(True)
-        self.copy_url_button = QPushButton()
-        url_layout = QHBoxLayout()
-        url_layout.addWidget(self.url_label)
-        url_layout.addWidget(self.url_edit)
-        url_layout.addWidget(self.copy_url_button)
-        right_layout.addLayout(url_layout)
-        self.url_label.setBuddy(self.url_edit) 
-        self.qr_code_label = QLabel()
-        self.qr_code_label.setMinimumSize(250, 250)
-        self.qr_code_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_code_label.setStyleSheet("border: 1px solid gray;")
-        right_layout.addWidget(self.qr_code_label)
-        right_layout.addStretch() 
-        main_layout.addLayout(left_layout, 7) 
-        main_layout.addLayout(right_layout, 3) 
+        self.log_display.setAccessibleName(tr("log_label"))
+        log_layout.addWidget(self.log_display)
+        outer.addWidget(log_box, 1)
 
-    def populate_bind_addresses(self):
-        """Fill the interface dropdown with the addresses this machine has."""
-        current = self.config.get("bind_address", WILDCARD)
-        self.bind_combo.blockSignals(True)
-        self.bind_combo.clear()
-        self.bind_combo.addItem(tr("bind_all_interfaces"), WILDCARD)
-        self.bind_combo.addItem(tr("bind_localhost"), "127.0.0.1")
-        for item in list_ipv4_addresses(include_loopback=False):
-            label = item.address
-            if item.interface:
-                label = f"{item.address} ({item.interface})"
-            self.bind_combo.addItem(label, item.address)
-        index = self.bind_combo.findData(current)
-        self.bind_combo.setCurrentIndex(max(index, 0))
-        self.bind_combo.blockSignals(False)
+        self.qr_code_label = QLabel()
+        self.qr_code_label.setMinimumSize(180, 180)
+        self.qr_code_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_code_label.setAccessibleName(tr("qr_code_placeholder"))
+        self.qr_code_label.hide()
+
+    def setup_tray(self):
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = QIcon(str(ICON_PATH)) if ICON_PATH.exists() else self.windowIcon()
+        self.tray_icon = QSystemTrayIcon(icon, self)
+        self.tray_icon.setToolTip(tr("app_name"))
+        menu = QMenu()
+        self.tray_show_action = menu.addAction(tr("tray_show"))
+        self.tray_show_action.triggered.connect(self.show_window)
+        self.tray_start_action = menu.addAction(tr("start_server_button"))
+        self.tray_start_action.triggered.connect(self.start_server)
+        self.tray_stop_action = menu.addAction(tr("stop_server_button"))
+        self.tray_stop_action.triggered.connect(self.stop_server)
+        self.tray_open_action = menu.addAction(tr("menu_file_open_page"))
+        self.tray_open_action.triggered.connect(self.open_share_page)
+        menu.addSeparator()
+        self.tray_settings_action = menu.addAction(tr("settings_title"))
+        self.tray_settings_action.triggered.connect(self.show_settings)
+        menu.addSeparator()
+        self.tray_quit_action = menu.addAction(tr("menu_file_exit"))
+        self.tray_quit_action.triggered.connect(self.quit_application)
+        self.tray_icon.setContextMenu(menu)
+        self.tray_icon.activated.connect(self._tray_activated)
+        self.tray_icon.show()
+
+    def _tray_activated(self, reason):
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            self.show_window()
+
+    # -- state --------------------------------------------------------------
+    def connect_signals(self):
+        self.choose_folder_button.clicked.connect(self.select_folder)
+        self.start_server_button.clicked.connect(self.start_server)
+        self.stop_server_button.clicked.connect(self.stop_server)
+        self.copy_url_button.clicked.connect(self.copy_url)
+        self.open_page_button.clicked.connect(self.open_share_page)
+        self.settings_button.clicked.connect(self.show_settings)
+        self.allow_upload_checkbox.toggled.connect(self._allow_upload_toggled)
+        self.password_checkbox.toggled.connect(self._password_toggled)
+
+    def _allow_upload_toggled(self, checked):
+        self.config.allow_upload = checked
+        save_config(self.config)
+        if self.server_thread and self.server_thread.is_alive():
+            self.log(tr("log_setting_needs_restart"))
+
+    def _password_toggled(self, checked):
+        if checked and not self.config.password_required:
+            # A password needs words, so send the user to the dialog that has a field.
+            self.password_checkbox.blockSignals(True)
+            self.password_checkbox.setChecked(False)
+            self.password_checkbox.blockSignals(False)
+            self.show_settings(tab=1)
+            return
+        self.config.use_password = checked
+        save_config(self.config)
+        self.update_share_warning()
+        if self.server_thread and self.server_thread.is_alive():
+            self.log(tr("log_setting_needs_restart"))
+
+    def retranslate_ui(self):
+        self.setWindowTitle(tr("app_name"))
+        self.setup_menubar()
+        self.start_server_button.setText(tr("start_server_button"))
+        self.stop_server_button.setText(tr("stop_server_button"))
+        self.choose_folder_button.setText(tr("choose_folder_button"))
+        self.allow_upload_checkbox.setText(tr("allow_upload_checkbox"))
+        self.password_checkbox.setText(tr("password_checkbox"))
+        self.url_label.setText(tr("url_label"))
+        self.copy_url_button.setText(tr("copy_url_button"))
+        self.open_page_button.setText(tr("open_page_button"))
+        self.settings_button.setText(tr("settings_title"))
+        self.folder_label.setText(tr("settings_folder"))
+        self.qr_code_label.setText(tr("qr_code_placeholder"))
+        for box, title in zip(
+            self.findChildren(QGroupBox),
+            (tr("group_folder"), tr("group_address"), tr("log_label")),
+        ):
+            box.setTitle(title)
+        if self.tray_icon is not None:
+            self.tray_show_action.setText(tr("tray_show"))
+            self.tray_start_action.setText(tr("start_server_button"))
+            self.tray_stop_action.setText(tr("stop_server_button"))
+            self.tray_open_action.setText(tr("menu_file_open_page"))
+            self.tray_settings_action.setText(tr("settings_title"))
+            self.tray_quit_action.setText(tr("menu_file_exit"))
+        if not self.server_thread or not self.server_thread.is_alive():
+            self.status_label.setText(tr("status_stopped"))
         self.update_share_warning()
 
     def update_share_warning(self):
         """Warn about the two situations that quietly break the share."""
         messages = []
-        bind_address = self.bind_combo.currentData() or WILDCARD
-        if bind_address == WILDCARD and not self.password_checkbox.isChecked():
+        if self.config.bind_address == WILDCARD and not self.config.password_required:
             messages.append(tr("warning_public_share"))
         if not is_reachable_from_network():
             messages.append(tr("warning_no_network"))
         self.warning_label.setText(" ".join(messages))
         self.warning_label.setVisible(bool(messages))
 
-    def connect_signals(self):
-        """Connects all UI signals to their functions."""
-        self.password_checkbox.toggled.connect(self.toggle_password_fields)
-        self.password_checkbox.toggled.connect(lambda _checked: self.update_share_warning())
-        self.bind_combo.currentIndexChanged.connect(lambda _index: self.update_share_warning())
-        self.start_server_button.clicked.connect(self.start_server)
-        self.stop_server_button.clicked.connect(self.stop_server)
-        self.select_folder_action.triggered.connect(self.select_folder)
-        self.copy_url_button.clicked.connect(self.copy_url)
-        self.limit_upload_size_checkbox.toggled.connect(self.toggle_upload_limit_fields)
-
-    def toggle_password_fields(self, checked):
-        self.password_label.setVisible(checked)
-        self.password_edit.setVisible(checked)
-        if checked:
-            self.password_edit.setFocus()
-
-    def toggle_upload_limit_fields(self, checked):
-        self.upload_size_limit_label.setVisible(checked)
-        self.upload_size_spinbox.setVisible(checked)
-        if checked:
-            self.upload_size_spinbox.setFocus()
-        
-    def retranslate_ui(self):
-        self.setWindowTitle(tr("app_name"))
-        self.setup_menubar() 
-        self.start_server_button.setText(tr("start_server_button"))
-        self.stop_server_button.setText(tr("stop_server_button"))
-        self.port_label.setText(tr("port_label"))
-        self.password_checkbox.setText(tr("password_checkbox")) 
-        self.password_label.setText(tr("password_label"))
-        self.allow_upload_checkbox.setText(tr("allow_upload_checkbox")) 
-        self.rename_uploads_checkbox.setText(tr("rename_uploads_checkbox")) 
-        self.limit_upload_size_checkbox.setText(tr("limit_upload_size_checkbox"))
-        self.tls_checkbox.setText(tr("tls_checkbox"))
-        self.show_hidden_checkbox.setText(tr("show_hidden_checkbox"))
-        self.bind_label.setText(tr("bind_label"))
-        self.upload_size_limit_label.setText(tr("upload_size_limit_label"))
-        self.log_label.setText(tr("log_label"))
-        self.status_label.setText(tr("status_stopped"))
-        self.url_label.setText(tr("url_label"))
-        self.copy_url_button.setText(tr("copy_url_button"))
-        self.qr_code_label.setText(tr("qr_code_placeholder"))
-        self.select_folder_action.setText(tr("menu_file_select_folder"))
-
+    # -- actions ------------------------------------------------------------
     def select_folder(self):
-        """Opens a dialog to select a folder to share."""
-        path = QFileDialog.getExistingDirectory(self, tr("menu_file_select_folder"))
+        start = self.share_path or str(Path.home())
+        path = QFileDialog.getExistingDirectory(
+            self, tr("menu_file_select_folder"), start
+        )
         if path:
             self.share_path = path
+            self.config.share_folder = path
+            save_config(self.config)
+            self.folder_edit.setText(path)
             self.log(tr("log_share_folder_selected", path))
             self.start_server_button.setEnabled(True)
+            self.set_ui_state(running=False)
+
+    def show_settings(self, tab: int | None = None):
+        from settings_dialog import SettingsDialog
+
+        running = bool(self.server_thread and self.server_thread.is_alive())
+        devices = self.server_thread.devices if running else None
+        dialog = SettingsDialog(
+            self.config,
+            translate=tr,
+            devices=devices,
+            server_running=running,
+            languages=available_languages(),
+            parent=self,
+        )
+        if tab is not None:
+            dialog.tabs.setCurrentIndex(tab)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.config = dialog.config
+            save_config(self.config)
+            self.share_path = self.config.share_folder or None
+            self.folder_edit.setText(self.config.share_folder)
+            self.allow_upload_checkbox.setChecked(self.config.allow_upload)
+            self.password_checkbox.blockSignals(True)
+            self.password_checkbox.setChecked(self.config.password_required)
+            self.password_checkbox.blockSignals(False)
+            self.apply_theme(self.config.theme)
+            self.load_themes_to_menu()
+            if self.config.language != CURRENT_LANG:
+                self.change_language(self.config.language)
+            self.update_share_warning()
+            self.set_ui_state(running=running)
+            if running:
+                self.log(tr("log_setting_needs_restart"))
 
     def start_server(self):
-        """Starts the web server in a new thread."""
         if not self.share_path:
-            QMessageBox.warning(self, tr("dialog_title_error"), tr("msg_select_folder_first"))
+            QMessageBox.warning(
+                self, tr("dialog_title_error"), tr("msg_select_folder_first")
+            )
+            return
+        if not os.path.isdir(self.share_path):
+            QMessageBox.warning(
+                self, tr("dialog_title_error"), tr("settings_folder_missing")
+            )
+            return
+        if self.server_thread and self.server_thread.is_alive():
             return
 
-        port = self.port_spinbox.value()
-        
-        password = None
-        if self.password_checkbox.isChecked():
-            password = self.password_edit.text()
-            if not password:
-                QMessageBox.warning(self, tr("dialog_title_error"), tr("msg_password_empty"))
-                return
-            self.log(tr("log_password_enabled"))
-        
-        allow_upload = self.allow_upload_checkbox.isChecked()
-        rename_upload = self.rename_uploads_checkbox.isChecked()
-        if allow_upload:
-            self.log(tr("log_uploads_enabled"))
-
-        max_upload_size = 0
-        if self.limit_upload_size_checkbox.isChecked():
-            max_upload_size = self.upload_size_spinbox.value()
-
-        bind_address = self.bind_combo.currentData() or WILDCARD
-        self.config["port"] = port
-        self.config["allow_upload"] = allow_upload
-        self.config["use_tls"] = self.tls_checkbox.isChecked()
-        self.config["show_hidden"] = self.show_hidden_checkbox.isChecked()
-        self.config["bind_address"] = bind_address
-        save_config(self.config)
-
-        self.log(tr("log_server_starting", port))
+        settings = self.config.to_server_settings(
+            cert_dir=str(DATA_DIR), state_dir=str(DATA_DIR)
+        )
+        self.log(tr("log_server_starting", settings.port))
         self.set_ui_state(running=True)
         self.status_label.setText(tr("status_starting"))
-
-        settings = ServerSettings(
-            port=port,
-            share_path=self.share_path,
-            bind_address=bind_address,
-            password=password,
-            allow_upload=allow_upload,
-            rename_upload=rename_upload,
-            max_upload_size_mb=max_upload_size,
-            show_hidden=self.show_hidden_checkbox.isChecked(),
-            use_tls=self.tls_checkbox.isChecked(),
-            cert_dir=str(DATA_DIR),
-            language=self.config.get("language", "en"),
-        )
         self.server_thread = ServerThread(settings)
-        
         self.server_thread.signals.server_started.connect(self.on_server_started)
-        self.server_thread.signals.log_message.connect(self.log) 
+        self.server_thread.signals.log_message.connect(self.log)
         self.server_thread.signals.server_stopped.connect(self.on_server_stopped)
         self.server_thread.start()
+        if self.tray_icon is not None:
+            self.tray_icon.setToolTip(tr("status_running_short", settings.port))
 
     def stop_server(self):
-        """Stops the web server thread."""
         if self.server_thread and self.server_thread.is_alive():
             self.server_thread.stop()
-        
+            self.status_label.setText(tr("status_stopping"))
+
     def on_server_started(self, ip, port):
-        """Callback when the server thread confirms it has started."""
-        scheme = "https" if self.tls_checkbox.isChecked() else "http"
+        scheme = "https" if self.config.use_tls else "http"
         url = f"{scheme}://{ip}:{port}"
         self.log(tr("log_server_started", url))
         self.status_label.setText(tr("status_running", url))
         self.url_edit.setText(url)
         self.generate_qr_pixmap(url)
+        alias = getattr(self.server_thread, "mdns_url", None)
+        if alias:
+            self.alias_label.setText(tr("alias_available", alias))
+        elif self.config.use_mdns:
+            self.alias_label.setText(tr("alias_unavailable", url))
+        else:
+            self.alias_label.setText(tr("alias_off"))
+        if self.tray_icon is not None:
+            self.tray_icon.setToolTip(tr("status_running", url))
 
     def on_server_stopped(self):
-        """Callback when the server thread confirms it has stopped."""
         self.log(tr("log_server_stopped"))
         self.set_ui_state(running=False)
         self.server_thread = None
+        if self.tray_icon is not None:
+            self.tray_icon.setToolTip(tr("app_name"))
 
     def log(self, message):
-        """Appends a message to the activity log."""
-        if message.startswith(("[Access]", "[Error]", "[Auth]", "[Upload]", "[Security]")):
-            self_translated_message = message
+        if isinstance(message, str) and message.startswith(
+            (
+                "[Access]",
+                "[Error]",
+                "[Auth]",
+                "[Upload]",
+                "[Security]",
+                "[Info]",
+                "[Files]",
+            )
+        ):
+            text = message
         else:
-            self_translated_message = tr(message) 
-        
-        self.log_display.appendPlainText(self_translated_message)
-    
-    def copy_url(self):
-        """Copies the sharing URL to the clipboard."""
-        if self.url_edit.text():
-            clipboard = QGuiApplication.clipboard()
-            clipboard.setText(self.url_edit.text())
-            self.log("log_url_copied") 
+            text = tr(message)
+        self.log_display.appendPlainText(text)
+        self.status_label.setAccessibleDescription(text)
 
-    def set_ui_state(self, running):
-        """Enables/disables UI elements based on server state."""
-        self.start_server_button.setEnabled(not running)
+    def copy_url(self):
+        if self.url_edit.text():
+            QGuiApplication.clipboard().setText(self.url_edit.text())
+            self.log(tr("log_url_copied"))
+
+    def open_share_page(self):
+        url = self.url_edit.text()
+        if url:
+            QDesktopServices.openUrl(QUrl(url))
+
+    def set_ui_state(self, running: bool):
+        self.start_server_button.setEnabled(not running and bool(self.share_path))
         self.stop_server_button.setEnabled(running)
-        self.port_spinbox.setEnabled(not running)
-        self.password_checkbox.setEnabled(not running)
-        self.password_edit.setEnabled(not running and self.password_checkbox.isChecked())
-        self.allow_upload_checkbox.setEnabled(not running) 
-        self.rename_uploads_checkbox.setEnabled(not running) 
-        self.limit_upload_size_checkbox.setEnabled(not running)
-        self.tls_checkbox.setEnabled(not running)
-        self.show_hidden_checkbox.setEnabled(not running)
-        self.bind_combo.setEnabled(not running)
-        self.upload_size_spinbox.setEnabled(not running and self.limit_upload_size_checkbox.isChecked())
+        self.choose_folder_button.setEnabled(not running)
         self.select_folder_action.setEnabled(not running)
-        
+        self.allow_upload_checkbox.setEnabled(not running)
+        self.password_checkbox.setEnabled(not running)
+        self.copy_url_button.setEnabled(running)
+        self.open_page_button.setEnabled(running)
+        if self.tray_icon is not None:
+            self.tray_start_action.setEnabled(not running and bool(self.share_path))
+            self.tray_stop_action.setEnabled(running)
+            self.tray_open_action.setEnabled(running)
         if not running:
             self.status_label.setText(tr("status_stopped"))
             self.url_edit.clear()
-            self.qr_code_label.setText(tr("qr_code_placeholder"))
+            self.alias_label.clear()
             self.qr_code_label.setPixmap(QPixmap())
-            self.start_server_button.setEnabled(self.share_path is not None)
+            self.qr_code_label.setText(tr("qr_code_placeholder"))
+            self.qr_code_label.hide()
 
     def generate_qr_pixmap(self, text):
-        """Generates a QPixmap from the given text."""
         try:
             qr = qrcode.QRCode(version=1, box_size=10, border=4)
             qr.add_data(text)
@@ -570,18 +764,20 @@ class LocalShareApp(QMainWindow):
             img.save(buffer, "PNG")
             qt_image = QImage.fromData(buffer.getvalue(), "PNG")
             pixmap = QPixmap.fromImage(qt_image)
-            self.qr_code_label.setPixmap(pixmap.scaled(
-                self.qr_code_label.size(),
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation
-            ))
+            self.qr_code_label.setPixmap(
+                pixmap.scaled(
+                    self.qr_code_label.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
             self.qr_code_label.setAccessibleName(tr("qr_code_desc", text))
-        except Exception as e:
-            self.log(f"[Error] Could not generate QR code: {e}")
-    
+            self.qr_code_label.show()
+        except Exception as error:
+            self.log(f"[Error] Could not generate QR code: {error}")
+
     def show_about_dialog(self):
-        about_dialog = AboutDialog(self)
-        about_dialog.exec()
+        AboutDialog(self).exec()
 
     def check_for_updates(self):
         self.update_manager.check_for_updates(silent=False)
@@ -589,33 +785,120 @@ class LocalShareApp(QMainWindow):
     def change_language(self, lang_code):
         global CURRENT_LANG
         CURRENT_LANG = lang_code
-        self.config["language"] = lang_code
+        self.config.language = lang_code
         save_config(self.config)
+        apply_layout_direction(QApplication.instance(), lang_code)
         self.retranslate_ui()
         self.load_themes_to_menu()
-        
-    def closeEvent(self, event):
-        """Ensure the server thread is stopped when closing the window."""
+
+    # -- window and tray ----------------------------------------------------
+    def show_window(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        self.start_server_button.setFocus()
+
+    def quit_application(self):
+        self._quit_requested = True
         self.stop_server()
+        if self.server_thread is not None:
+            self.server_thread.join(timeout=5)
+        if self.tray_icon is not None:
+            self.tray_icon.hide()
+        QApplication.quit()
+
+    def closeEvent(self, event):
+        """Closing the window keeps the share running when the user asked for that."""
+        keep_running = (
+            self.config.close_to_tray
+            and self.tray_icon is not None
+            and not self._quit_requested
+        )
+        if keep_running:
+            event.ignore()
+            self.hide()
+            if self.server_thread and self.server_thread.is_alive():
+                self.tray_icon.showMessage(
+                    tr("app_name"),
+                    tr("tray_still_sharing"),
+                    QSystemTrayIcon.MessageIcon.Information,
+                    4000,
+                )
+            else:
+                self.tray_icon.showMessage(
+                    tr("app_name"),
+                    tr("tray_still_open"),
+                    QSystemTrayIcon.MessageIcon.Information,
+                    4000,
+                )
+            return
+        self.stop_server()
+        if self.server_thread is not None:
+            self.server_thread.join(timeout=5)
+        if self.tray_icon is not None:
+            self.tray_icon.hide()
         event.accept()
 
-# --- 6. Main Execution ---
-        
+
+def language_name(code: str) -> str:
+    names = {"en": "English", "ar": "العربية"}
+    return names.get(code, code)
+
+
+def theme_name(filename: str) -> str:
+    key = {"dark_theme.qss": "theme_dark", "light_theme.qss": "theme_light"}.get(
+        filename
+    )
+    return tr(key) if key else os.path.splitext(filename)[0].replace("_", " ").title()
+
+
+# --- 6. Main execution ---
+def run_first_run(config: AppConfig) -> None:
+    dialog = FirstRunDialog(config)
+    if dialog.exec() == QDialog.DialogCode.Accepted and dialog.apply():
+        config.first_run_done = True
+        save_config(config)
+
+
 def main():
     # --smoke-test opens the window, waits one paint, prints a marker and exits 0.
     # CI uses it to prove a freshly built artifact really starts on a clean machine.
-    smoke_test = "--smoke-test" in sys.argv[1:]
+    arguments = sys.argv[1:]
+    smoke_test = "--smoke-test" in arguments
+    start_hidden = "--minimized" in arguments
     load_translations()
     app = QApplication(sys.argv)
     if ICON_PATH.exists():
         app.setWindowIcon(QIcon(str(ICON_PATH)))
-    window = LocalShareApp()
-    window.show()
+
+    config = load_config()
+    if not config.first_run_done and not smoke_test:
+        run_first_run(config)
+
+    app.setQuitOnLastWindowClosed(not config.close_to_tray)
+    apply_layout_direction(app, config.language)
+    window = LocalShareApp(config)
+
+    if start_hidden or (config.start_minimized and not smoke_test):
+        if window.tray_icon is not None:
+            window.tray_icon.showMessage(
+                tr("app_name"),
+                tr("tray_still_open"),
+                QSystemTrayIcon.MessageIcon.Information,
+                4000,
+            )
+        else:
+            window.show()
+    else:
+        window.show()
+    if config.auto_start_server and window.share_path:
+        QTimer.singleShot(200, window.start_server)
     if smoke_test:
+
         def _finish_smoke_test():
             try:
                 print("smoke-test: window shown", flush=True)
-            except (OSError, ValueError):
+            except OSError, ValueError:
                 pass
             app.quit()
 
