@@ -46,8 +46,8 @@ from PySide6.QtWidgets import (
 )
 
 from app_settings import AppConfig
-from network import WILDCARD, is_reachable_from_network
-from server_handler import ServerThread
+from network import WILDCARD, find_free_port, is_reachable_from_network
+from server_handler import ServerThread, check_bind_available
 
 # --- 1. Constants ---
 APP_VERSION = "1.0.0"
@@ -690,6 +690,25 @@ class LocalShareApp(QMainWindow):
             return
         if self.server_thread and self.server_thread.is_alive():
             return
+
+        busy = check_bind_available(self.config.bind_address, self.config.port)
+        if busy:
+            suggestion = find_free_port(self.config.bind_address, self.config.port)
+            if suggestion is None:
+                QMessageBox.warning(self, tr("dialog_title_error"), busy)
+                self.set_ui_state(running=False)
+                return
+            answer = QMessageBox.question(
+                self,
+                tr("dialog_title_port_busy"),
+                tr("msg_port_busy_offer", self.config.port, suggestion),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.set_ui_state(running=False)
+                return
+            self.config.port = suggestion
+            save_config(self.config)
 
         settings = self.config.to_server_settings(
             cert_dir=str(DATA_DIR), state_dir=str(DATA_DIR)

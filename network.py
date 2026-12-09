@@ -133,3 +133,20 @@ def is_reachable_from_network() -> bool:
     return any(
         not item.is_loopback for item in list_ipv4_addresses(include_loopback=False)
     )
+
+
+def find_free_port(host: str, start: int, tries: int = 20) -> int | None:
+    """The first port at or after `start` that this machine can bind.
+
+    A share that refuses to start because something else holds 8000 is a poor
+    experience when 8001 is sitting there free.
+    """
+    for port in range(start, min(start + tries, 65536)):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind((host, port))
+            except OSError:
+                continue
+            return port
+    return None

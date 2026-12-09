@@ -112,3 +112,31 @@ def test_is_reachable_from_network(monkeypatch):
         lambda include_loopback=True: [LocalAddress("192.168.0.5")],
     )
     assert is_reachable_from_network()
+
+
+def test_a_free_port_is_found_when_the_first_is_taken():
+    import socket
+
+    from network import find_free_port
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        taken = busy.getsockname()[1]
+        found = find_free_port("127.0.0.1", taken)
+        assert found is not None
+        assert found != taken
+        assert taken < found <= taken + 20
+
+
+def test_find_free_port_gives_up_instead_of_looping():
+    import socket
+
+    from network import find_free_port
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
+        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        busy.bind(("127.0.0.1", 0))
+        busy.listen(1)
+        assert find_free_port("127.0.0.1", busy.getsockname()[1], tries=1) is None
