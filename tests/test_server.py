@@ -557,3 +557,60 @@ def test_api_list_returns_rows(tmp_share):
     data = make_app(tmp_share).test_client().get("/api/list").get_json()
     assert data["count"] == 1
     assert "row.txt" in data["rows"][0]
+
+
+def test_watch_page_serves_a_player(tmp_share):
+    with open(os.path.join(tmp_share, "movie.mp4"), "wb") as f:
+        f.write(b"\x00\x00\x00\x18ftypmp42")
+    resp = make_app(tmp_share).test_client().get("/watch/movie.mp4")
+    assert resp.status_code == 200
+    page = resp.data.decode()
+    assert "<video" in page
+    assert "/files/movie.mp4" in page
+    assert "Download the file instead" in page
+
+
+def test_watch_page_refuses_non_media(tmp_share):
+    with open(os.path.join(tmp_share, "notes.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    assert make_app(tmp_share).test_client().get("/watch/notes.txt").status_code == 404
+
+
+def test_subtitles_are_converted_to_vtt(tmp_share):
+    with open(os.path.join(tmp_share, "movie.mp4"), "wb") as f:
+        f.write(b"\x00")
+    with open(os.path.join(tmp_share, "movie.srt"), "w", encoding="utf-8") as f:
+        f.write("1\n00:00:01,000 --> 00:00:02,000\nhello\n")
+    resp = make_app(tmp_share).test_client().get("/subtitles/movie.mp4")
+    assert resp.status_code == 200
+    assert resp.headers["Content-Type"].startswith("text/vtt")
+    assert resp.data.startswith(b"WEBVTT")
+    assert b"00:00:01.000 --> 00:00:02.000" in resp.data
+
+
+def test_player_page_links_the_subtitle(tmp_share):
+    with open(os.path.join(tmp_share, "movie.mp4"), "wb") as f:
+        f.write(b"\x00")
+    with open(os.path.join(tmp_share, "movie.srt"), "w", encoding="utf-8") as f:
+        f.write("1\n00:00:01,000 --> 00:00:02,000\nhello\n")
+    page = make_app(tmp_share).test_client().get("/watch/movie.mp4").data
+    assert b"<track" in page
+
+
+def test_media_state_round_trip(tmp_share, tmp_path_factory):
+    state_dir = tmp_path_factory.mktemp("state")
+    app = make_app(tmp_share, state_dir=str(state_dir))
+    client = app.test_client()
+    key = "movie.mp4|10|20"
+    assert client.post("/api/media/state", json={"key": key, "device": "phone", "position": 615, "duration": 3600, "name": "movie.mp4"}).status_code == 200
+    state = client.get(f"/api/media/state?key={key}&device=phone").get_json()
+    assert state["position"] == 615
+    items = client.get("/api/media/continue?device=phone").get_json()["items"]
+    assert items and items[0]["key"] == key
+
+
+def test_media_state_can_be_switched_off(tmp_share, tmp_path_factory):
+    state_dir = tmp_path_factory.mktemp("state")
+    app = make_app(tmp_share, state_dir=str(state_dir), media_sync=False)
+    resp = app.test_client().post("/api/media/state", json={"key": "k", "device": "d", "position": 5})
+    assert resp.status_code == 403

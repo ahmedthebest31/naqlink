@@ -353,7 +353,8 @@ HTML_TEMPLATE = """
         }
         .file-item + .file-item { margin-top: 0.5rem; }
         .file-item .file-link { flex: 1; min-width: 0; }
-        .row-actions { display: inline-flex; gap: 0.35rem; flex-shrink: 0; }
+        .row-actions { display: inline-flex; gap: 0.35rem; flex-shrink: 0; align-items: center; }
+        .row-actions a.btn-icon { text-decoration: none; }
         .row-actions .btn-icon { width: 44px; height: auto; }
         .file-link {
             display: flex;
@@ -1186,21 +1187,195 @@ ROW_TEMPLATE = """
         <span class="file-meta">{{ file.modified|human_time }}</span>
     </a>
     {% else %}
-    <a class="file-link" href="{{ url_for('download_file', filename=file.relative) }}">
+    {% set playable = file.icon in ('icon-video', 'icon-audio') %}
+    <a class="file-link" href="{{ url_for('watch', filename=file.relative) if playable else url_for('download_file', filename=file.relative) }}">
         <span class="icon {{ file.icon }}" aria-hidden="true"></span>
         <span class="file-name">{{ file.name }}</span>
         <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
     </a>
     {% endif %}
-    {% if allow_delete %}
+    {% if allow_delete or not file.is_dir %}
     <div class="row-actions">
+        {% if not file.is_dir %}
+        <a class="btn-icon" href="{{ url_for('download_file', filename=file.relative) }}" download aria-label="Download {{ file.name }}" title="Download">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 3v12"></path><path d="M7 12l5 5 5-5"></path><path d="M5 21h14"></path></svg>
+        </a>
+        {% endif %}
+        {% if allow_delete %}
         <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
         </button>
         <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
         </button>
+        {% endif %}
     </div>
     {% endif %}
 </li>
+"""
+
+
+# The player page. It exists because a direct file URL gives the browser no
+# place to remember a position: the page owns the video element, so it can
+# resume, save, and offer the file itself as a fallback.
+PLAYER_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ direction }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>{{ name }} - localShare</title>
+    <style nonce="{{ csp_nonce }}">
+        :root { color-scheme: light dark; --bg: #0F172A; --surface: #1E293B; --text: #F1F5F9;
+                --muted: #CBD5E1; --focus: #FBBF24; --link: #93C5FD; }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system,
+               BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; font-size: 17px; line-height: 1.5; }
+        header { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; padding: 0.75rem 1rem;
+                 border-bottom: 1px solid #334155; }
+        h1 { font-size: 1.125rem; margin: 0; flex: 1; word-break: break-all; }
+        main { padding: 1rem; max-width: 1100px; margin: 0 auto; }
+        video, audio { width: 100%; background: #000; border-radius: 8px; }
+        video { max-height: 78vh; }
+        a { color: var(--link); }
+        .btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0.5rem 1rem;
+               border: 1px solid #475569; border-radius: 8px; color: var(--text); text-decoration: none;
+               font-weight: 600; }
+        :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+        .status { margin: 0.75rem 0 0; color: var(--muted); }
+        .notice { margin-top: 1rem; padding: 1rem; border: 1px solid #7C2D12; background: #431407;
+                  border-radius: 8px; }
+        .notice h2 { margin: 0 0 0.5rem; font-size: 1rem; }
+        .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+    </style>
+</head>
+<body data-key="{{ media_key }}" data-device-sync="{{ '1' if media_sync else '0' }}">
+    <header>
+        <h1>{{ name }}</h1>
+        <a class="btn" href="{{ index_url }}">Back to files</a>
+    </header>
+    <main>
+        <p class="status" id="playerStatus" role="status" aria-live="polite"></p>
+        <video id="player" controls preload="metadata" playsinline aria-describedby="playerStatus"
+               {% if mime_type %}data-mime="{{ mime_type }}"{% endif %}>
+            <source src="{{ media_url }}" type="{{ mime_type or 'video/mp4' }}">
+            {% if subtitle_url %}
+            <track kind="subtitles" src="{{ subtitle_url }}" srclang="{{ lang }}" label="{{ subtitle_label }}" default>
+            {% endif %}
+        </video>
+        <div class="notice" id="unsupportedNotice" hidden>
+            <h2>This browser cannot play this file</h2>
+            <p id="unsupportedDetail"></p>
+        </div>
+        <div class="actions">
+            <a class="btn" href="{{ media_url }}" download>Download the file instead</a>
+            <a class="btn" href="{{ media_url }}" target="_blank" rel="noopener">Open the raw file</a>
+        </div>
+    </main>
+    <script nonce="{{ csp_nonce }}">
+        (function () {
+            var video = document.getElementById('player');
+            var status = document.getElementById('playerStatus');
+            var notice = document.getElementById('unsupportedNotice');
+            var detail = document.getElementById('unsupportedDetail');
+            var key = document.body.getAttribute('data-key');
+            var sync = document.body.getAttribute('data-device-sync') === '1';
+            var mime = video.getAttribute('data-mime') || 'video/mp4';
+            var saveTimer = 0;
+
+            function announce(text) { status.textContent = text; }
+            function format(seconds) {
+                var total = Math.max(0, Math.round(seconds));
+                var hours = Math.floor(total / 3600);
+                var minutes = Math.floor((total % 3600) / 60);
+                var rest = total % 60;
+                var mm = (minutes < 10 ? '0' : '') + minutes;
+                var ss = (rest < 10 ? '0' : '') + rest;
+                return hours ? hours + ':' + mm + ':' + ss : mm + ':' + ss;
+            }
+            function deviceId() {
+                var id = null;
+                try { id = localStorage.getItem('localShareDevice'); } catch (e) {}
+                if (!id) {
+                    id = 'device-' + Math.random().toString(36).slice(2, 10);
+                    try { localStorage.setItem('localShareDevice', id); } catch (e) {}
+                }
+                return id;
+            }
+            function csrfToken() {
+                var meta = document.querySelector('meta[name="csrf-token"]');
+                return meta ? meta.getAttribute('content') : '';
+            }
+            function localPosition() {
+                var value = NaN;
+                try { value = parseFloat(localStorage.getItem('pos:' + key)); } catch (e) {}
+                return isFinite(value) ? value : 0;
+            }
+            function savePosition(position) {
+                if (!isFinite(position) || position < 1) { return; }
+                try { localStorage.setItem('pos:' + key, String(position)); } catch (e) {}
+                if (!sync) { return; }
+                fetch('/api/media/state', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() },
+                    body: JSON.stringify({
+                        key: key,
+                        device: deviceId(),
+                        position: position,
+                        duration: video.duration || 0,
+                        name: document.title.replace(' - localShare', '')
+                    })
+                }).catch(function () {});
+            }
+
+            if (!video.canPlayType(mime)) {
+                video.hidden = true;
+                notice.hidden = false;
+                detail.textContent = 'This browser reports that it cannot play ' + mime +
+                    '. Use the download link below, or open the file in a different browser.';
+                announce('This file cannot be played in this browser.');
+                return;
+            }
+
+            video.addEventListener('loadedmetadata', function () {
+                var candidates = [localPosition()];
+                function resumeWith(position) {
+                    var duration = video.duration || 0;
+                    if (position > 5 && (!duration || position < duration - 10)) {
+                        video.currentTime = position;
+                        announce('Resumed at ' + format(position) + '.');
+                    }
+                }
+                if (!sync) { resumeWith(candidates[0]); return; }
+                fetch('/api/media/state?key=' + encodeURIComponent(key) + '&device=' + encodeURIComponent(deviceId()))
+                    .then(function (response) { return response.json(); })
+                    .then(function (data) {
+                        candidates.push(data && data.position ? data.position : 0);
+                        resumeWith(Math.max.apply(null, candidates));
+                    })
+                    .catch(function () { resumeWith(candidates[0]); });
+            });
+
+            video.addEventListener('timeupdate', function () {
+                if (Date.now() - saveTimer < 5000) { return; }
+                saveTimer = Date.now();
+                savePosition(video.currentTime);
+            });
+            video.addEventListener('pause', function () { savePosition(video.currentTime); });
+            video.addEventListener('ended', function () {
+                savePosition(video.duration);
+                announce('Finished.');
+            });
+            video.addEventListener('error', function () {
+                notice.hidden = false;
+                detail.textContent = 'The browser started loading the file but could not decode it. ' +
+                    'Use the download link below.';
+                announce('This file could not be played.');
+            });
+        })();
+    </script>
+</body>
+</html>
 """

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import functools
+import mimetypes
 import os
 import secrets
 import socket
@@ -56,7 +57,9 @@ from storage import (
     sanitize_filename,
     temp_dir,
 )
-from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE, ROW_TEMPLATE
+from subtitles import find_sidecar, load_track
+from watch_state import WatchStore
+from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE, PLAYER_TEMPLATE, ROW_TEMPLATE
 
 SESSION_HOURS = 12
 SERVER_NAME = "localShare"
@@ -96,6 +99,8 @@ class ServerSettings:
     allow_delete: bool = False
     use_tls: bool = False
     cert_dir: str | None = None
+    state_dir: str | None = None
+    media_sync: bool = True
     language: str = "en"
 
 
@@ -178,6 +183,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         RENAME_UPLOAD=settings.rename_upload,
         SHOW_HIDDEN=settings.show_hidden,
         ALLOW_DELETE=settings.allow_delete,
+        MEDIA_SYNC=settings.media_sync,
         USE_TLS=settings.use_tls,
         LANGUAGE=settings.language,
         SESSION_COOKIE_HTTPONLY=True,
@@ -323,6 +329,27 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             reserved.unlink(missing_ok=True)
             raise
         return reserved.name
+
+    state_path = Path(settings.state_dir or tempfile.gettempdir()) / "localshare-watch.json"
+    watch_store = WatchStore(state_path)
+
+    def media_key(relative: str) -> str:
+        """A stable identity for a media file: its path, size and modified time."""
+        try:
+            stats = resolve_within(app.config["SHARE_PATH"], relative).stat()
+        except (UnsafePath, OSError):
+            return relative
+        return f"{relative}|{stats.st_size}|{int(stats.st_mtime)}"
+
+    def media_kind(relative: str) -> str:
+        mime_type, _ = mimetypes.guess_type(relative)
+        if not mime_type:
+            return ""
+        if mime_type.startswith("video/"):
+            return "video"
+        if mime_type.startswith("audio/"):
+            return "audio"
+        return ""
 
     def render_rows(entries) -> list[str]:
         return [
@@ -680,6 +707,88 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         if session:
             Path(session["path"]).unlink(missing_ok=True)
         return {"ok": True}
+
+    @app.get("/watch/<path:filename>")
+    @login_required
+    def watch(filename):
+        if not may_serve(filename):
+            abort(404)
+        kind = media_kind(filename)
+        if not kind:
+            abort(404)
+        try:
+            target = resolve_within(app.config["SHARE_PATH"], filename)
+        except UnsafePath:
+            abort(404)
+        if not target.is_file():
+            abort(404)
+
+        sidecar = find_sidecar(target)
+        mime_type, _ = mimetypes.guess_type(filename)
+        html = render_template_string(
+            PLAYER_TEMPLATE,
+            name=os.path.basename(filename),
+            media_key=media_key(filename),
+            media_url=url_for("download_file", filename=filename),
+            mime_type=mime_type or "",
+            subtitle_url=url_for("subtitles", filename=filename) if sidecar else "",
+            subtitle_label=os.path.basename(str(sidecar)) if sidecar else "",
+            index_url=url_for("index", path=os.path.dirname(filename)),
+            media_sync=app.config["MEDIA_SYNC"],
+            csp_nonce=new_nonce(),
+            csrf_token=ensure_csrf_token(session),
+            lang=app.config["LANGUAGE"],
+            direction="rtl" if app.config["LANGUAGE"] == "ar" else "ltr",
+        )
+        return Response(html, mimetype="text/html")
+
+    @app.get("/subtitles/<path:filename>")
+    @login_required
+    def subtitles(filename):
+        if not may_serve(filename):
+            abort(404)
+        try:
+            target = resolve_within(app.config["SHARE_PATH"], filename)
+        except UnsafePath:
+            abort(404)
+        sidecar = find_sidecar(target)
+        if not sidecar:
+            abort(404)
+        return Response(load_track(sidecar), mimetype="text/vtt")
+
+    @app.get("/api/media/state")
+    @login_required
+    def api_media_state():
+        key = request.args.get("key", "")
+        device = request.args.get("device") or None
+        entry = watch_store.get(key, device) if key else None
+        return {"position": (entry or {}).get("position", 0), "updated": (entry or {}).get("updated", 0)}
+
+    @app.post("/api/media/state")
+    @login_required
+    def api_media_save_state():
+        if not app.config["MEDIA_SYNC"]:
+            abort(403)
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        payload = json_payload()
+        key = payload.get("key", "")
+        if not key:
+            abort(400, "Missing key")
+        entry = watch_store.record(
+            key,
+            str(payload.get("device") or "unknown"),
+            float(payload.get("position") or 0),
+            float(payload.get("duration") or 0),
+            str(payload.get("name") or ""),
+        )
+        return {"ok": True, "position": entry["position"]}
+
+    @app.get("/api/media/continue")
+    @login_required
+    def api_media_continue():
+        device = request.args.get("device") or None
+        return {"items": watch_store.continue_watching(device)}
 
     @app.get("/api/list")
     @login_required
