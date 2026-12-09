@@ -74,6 +74,7 @@ class AppConfig:
     close_to_tray: bool = True
     first_run_done: bool = False
     auto_start_server: bool = False
+    skipped_version: str = ""
     device_names: dict = field(default_factory=dict)
     extras: dict = field(default_factory=dict)
 
@@ -110,6 +111,7 @@ class AppConfig:
             close_to_tray=_as_bool(data.get("close_to_tray"), True),
             first_run_done=_as_bool(data.get("first_run_done"), False),
             auto_start_server=_as_bool(data.get("auto_start_server"), False),
+            skipped_version=_as_text(data.get("skipped_version")),
         )
         devices = data.get("device_names")
         config.device_names = devices if isinstance(devices, dict) else {}

@@ -1,12 +1,27 @@
 # update_manager.py
-# Replicates the ImageType project's update mechanism exactly:
-# same version.json format (version + direct_download_url + whats_new string),
-# custom compare_versions, and a silent Inno Setup install (/VERYSILENT) after download.
+"""Check for, fetch and verify a new version, then hand it to Windows to install.
+
+The update information comes from GitHub, so this module treats it as untrusted
+input: the manifest must have the right shape, the version must really be newer,
+the download link must be https on a GitHub release host, the file must look
+like a Windows installer, and its SHA-256 must match the checksum published with
+the same release before anything is run.
+
+The limit of that, stated plainly: version.json and the checksum file are
+published from the same repository. This protects against a corrupted or
+hijacked download, not against the repository itself being taken over.
+"""
+
+from __future__ import annotations
+
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +42,43 @@ from PySide6.QtWidgets import (
 GITHUB_VERSION_URL = (
     "https://raw.githubusercontent.com/ahmedthebest31/localShare/main/version.json"
 )
+RELEASE_PAGE_URL = "https://github.com/ahmedthebest31/localShare/releases/latest"
+
+# Only these hosts may serve an update. GitHub's release assets redirect to its
+# object storage, so those hosts are allowed for the redirect and no other.
+ALLOWED_DOWNLOAD_HOSTS = frozenset(
+    {
+        "github.com",
+        "www.github.com",
+        "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    }
+)
+CHECKSUMS_FILENAME = "checksums-windows.txt"
+MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
+USER_AGENT = "localShare-updater"
+VERSION_PATTERN = re.compile(r"^\d+(\.\d+)*$")
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+PE_MAGIC = b"MZ"
+
+
+class UpdateError(Exception):
+    """A refusal or a failure with a message the window can show."""
+
+    def __init__(self, key: str, **params: Any) -> None:
+        super().__init__(key)
+        self.key = key
+        self.params = params
+
+
+@dataclass(frozen=True)
+class Release:
+    """A published version that is safe to offer."""
+
+    version: str
+    url: str
+    whats_new: str
 
 
 def _tr(tr_func: Callable, key: str, fallback: str, *args) -> str:
@@ -37,12 +89,18 @@ def _tr(tr_func: Callable, key: str, fallback: str, *args) -> str:
     return text
 
 
+def _version_tuple(text: str) -> tuple[int, ...]:
+    parts = [int(part) for part in str(text).strip().split(".") if part.isdigit()]
+    return tuple(parts) or (0,)
+
+
 def compare_versions(v1: str, v2: str) -> int:
     """Compare dotted version strings numerically. Returns 1, -1, or 0."""
-    p1 = [int(x) for x in v1.split(".")]
-    p2 = [int(x) for x in v2.split(".")]
-    p1.extend([0] * (len(p2) - len(p1)))
-    p2.extend([0] * (len(p1) - len(p2)))
+    p1 = list(_version_tuple(v1))
+    p2 = list(_version_tuple(v2))
+    length = max(len(p1), len(p2))
+    p1.extend([0] * (length - len(p1)))
+    p2.extend([0] * (length - len(p2)))
     if p1 > p2:
         return 1
     if p1 < p2:
@@ -50,67 +108,379 @@ def compare_versions(v1: str, v2: str) -> int:
     return 0
 
 
-class VersionChecker(QThread):
-    update_available = Signal(dict)
-    no_update = Signal()
-    error = Signal(str)
+def is_allowed_download_url(url: str) -> tuple[bool, str]:
+    """Only https on a GitHub release host may be downloaded from."""
+    if not url or not isinstance(url, str):
+        return False, "empty"
+    from urllib.parse import urlsplit
 
-    def __init__(self, current_version: str, parent: QObject | None = None) -> None:
+    parts = urlsplit(url.strip())
+    if parts.scheme != "https":
+        return False, "not https"
+    host = (parts.hostname or "").lower()
+    if host not in ALLOWED_DOWNLOAD_HOSTS:
+        return False, f"host {host or 'unknown'} is not GitHub"
+    return True, ""
+
+
+def checksums_url_for(download_url: str) -> str:
+    """The checksum file sits next to the installer in the same release."""
+    base, _, _ = download_url.rstrip("/").rpartition("/")
+    return f"{base}/{CHECKSUMS_FILENAME}"
+
+
+def parse_checksums(text: str) -> dict[str, str]:
+    """Read a sha256sum-style file into {file name: hash}."""
+    found: dict[str, str] = {}
+    for line in str(text).splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = re.match(r"^([0-9a-fA-F]{64})\s+\*?(.+)$", line)
+        if not match:
+            continue
+        digest, name = match.group(1).lower(), match.group(2).strip()
+        found[Path(name).name] = digest
+    return found
+
+
+def parse_release(payload: Any, current_version: str, language: str = "en") -> Release:
+    """Validate the manifest and return the release, or raise UpdateError."""
+    if not isinstance(payload, dict):
+        raise UpdateError("msg_update_manifest_invalid")
+    version = payload.get("version")
+    url = payload.get("direct_download_url")
+    whats_new = payload.get("whats_new", "")
+    if not isinstance(version, str) or not VERSION_PATTERN.match(version.strip()):
+        raise UpdateError("msg_update_manifest_invalid")
+    if not isinstance(url, str) or not url.strip():
+        raise UpdateError("msg_update_manifest_invalid")
+    if not isinstance(whats_new, (str, dict)):
+        raise UpdateError("msg_update_manifest_invalid")
+    version = version.strip()
+    if compare_versions(version, current_version) <= 0:
+        # Older and equal are both refused: an update never moves backwards.
+        raise UpdateError(
+            "msg_update_not_newer", version=version, current=current_version
+        )
+    allowed, reason = is_allowed_download_url(url)
+    if not allowed:
+        raise UpdateError("msg_update_bad_host", reason=reason, url=url)
+    if isinstance(whats_new, dict):
+        chosen = whats_new.get(language) or whats_new.get("en")
+        if chosen is None and whats_new:
+            chosen = next(iter(whats_new.values()))
+        whats_new = str(chosen or "")
+    return Release(version=version, url=url.strip(), whats_new=str(whats_new))
+
+
+def looks_like_installer(path: Path) -> tuple[bool, str]:
+    """Cheap sanity checks before a file is allowed to run."""
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return False, "missing"
+    if size <= 0:
+        return False, "empty"
+    if path.suffix.lower() not in {".exe", ".msi"}:
+        return False, "wrong extension"
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(2)
+    except OSError:
+        return False, "unreadable"
+    if head != PE_MAGIC:
+        return False, "not a Windows program"
+    return True, ""
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 256), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_checksum(
+    path: Path, checksums: dict[str, str], filename: str | None = None
+) -> str:
+    """Compare the file with the published checksum, or raise UpdateError."""
+    if not checksums:
+        raise UpdateError("msg_update_checksum_missing")
+    name = Path(filename or path.name).name
+    expected = checksums.get(name)
+    if not expected:
+        raise UpdateError("msg_update_checksum_missing", file=name)
+    actual = sha256_of(path)
+    if actual != expected:
+        raise UpdateError("msg_update_checksum_mismatch", file=name)
+    return actual
+
+
+class Updater:
+    """The network side, with no Qt in it, so it can be tested with fakes."""
+
+    def __init__(
+        self,
+        manifest_url: str = GITHUB_VERSION_URL,
+        session: Any | None = None,
+        timeout: tuple[float, float] = (10, 30),
+        max_bytes: int = MAX_DOWNLOAD_BYTES,
+    ) -> None:
+        self.manifest_url = manifest_url
+        self.session = session or requests.Session()
+        self.timeout = timeout
+        self.max_bytes = max_bytes
+
+    # -- manifest -----------------------------------------------------------
+    def fetch_manifest(self) -> dict:
+        try:
+            response = self.session.get(
+                self.manifest_url,
+                timeout=self.timeout,
+                headers={"User-Agent": USER_AGENT, "Cache-Control": "no-cache"},
+            )
+            response.raise_for_status()
+            return json.loads(response.content.decode("utf-8", "replace"))
+        except UpdateError:
+            raise
+        except requests.exceptions.Timeout as error:
+            raise UpdateError("msg_update_timeout", detail=str(error)) from error
+        except requests.exceptions.RequestException as error:
+            raise UpdateError("msg_update_network", detail=str(error)) from error
+        except (ValueError, UnicodeDecodeError) as error:
+            raise UpdateError("msg_update_manifest_invalid") from error
+
+    def check(self, current_version: str, language: str = "en") -> Release | None:
+        """Return the release to offer, or None when there is nothing newer."""
+        payload = self.fetch_manifest()
+        try:
+            return parse_release(payload, current_version, language)
+        except UpdateError as error:
+            if error.key == "msg_update_not_newer":
+                return None
+            raise
+
+    # -- download -----------------------------------------------------------
+    def _open_stream(self, url: str):
+        allowed, reason = is_allowed_download_url(url)
+        if not allowed:
+            raise UpdateError("msg_update_bad_host", reason=reason, url=url)
+        try:
+            response = self.session.get(
+                url,
+                stream=True,
+                timeout=self.timeout,
+                headers={"User-Agent": USER_AGENT},
+                allow_redirects=True,
+            )
+            response.raise_for_status()
+        except requests.exceptions.Timeout as error:
+            raise UpdateError("msg_update_timeout", detail=str(error)) from error
+        except requests.exceptions.RequestException as error:
+            raise UpdateError("msg_update_network", detail=str(error)) from error
+        # Every hop, including the redirect to object storage, must stay on GitHub.
+        for hop in list(getattr(response, "history", []) or []) + [response]:
+            final_url = getattr(hop, "url", "") or ""
+            allowed, reason = is_allowed_download_url(final_url)
+            if not allowed:
+                response.close()
+                raise UpdateError("msg_update_bad_host", reason=reason, url=final_url)
+        declared = int(response.headers.get("content-length", 0) or 0)
+        if declared > self.max_bytes:
+            response.close()
+            raise UpdateError("msg_update_too_large")
+        return response, declared
+
+    def fetch_text(self, url: str, not_found_key: str = "msg_update_network") -> str:
+        try:
+            response, _ = self._open_stream(url)
+        except UpdateError as error:
+            if error.key == "msg_update_network" and "404" in str(error.params.get("detail", "")):
+                raise UpdateError(not_found_key) from error
+            raise
+        try:
+            chunks = []
+            size = 0
+            for chunk in response.iter_content(chunk_size=8192):
+                if not chunk:
+                    continue
+                size += len(chunk)
+                if size > 1024 * 1024:
+                    raise UpdateError("msg_update_checksum_missing")
+                chunks.append(chunk)
+            return b"".join(chunks).decode("utf-8", "replace")
+        except requests.exceptions.RequestException as error:
+            raise UpdateError("msg_update_network", detail=str(error)) from error
+        finally:
+            response.close()
+
+    def download(
+        self,
+        release: Release,
+        dest_dir: Path | None = None,
+        progress: Callable[[int], None] | None = None,
+    ) -> Path:
+        """Download, sanity check and checksum the installer. Nothing runs here."""
+        dest_dir = Path(dest_dir or tempfile.gettempdir())
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        filename = Path(release.url.split("?")[0]).name or "localShare_Setup.exe"
+        target = dest_dir / filename
+        partial = target.with_suffix(target.suffix + ".part")
+
+        response, declared = self._open_stream(release.url)
+        downloaded = 0
+        try:
+            with open(partial, "wb") as handle:
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    downloaded += len(chunk)
+                    if downloaded > self.max_bytes:
+                        raise UpdateError("msg_update_too_large")
+                    handle.write(chunk)
+                    if progress and declared > 0:
+                        progress(min(100, int(downloaded * 100 / declared)))
+        except requests.exceptions.RequestException as error:
+            partial.unlink(missing_ok=True)
+            raise UpdateError("msg_update_network", detail=str(error)) from error
+        except UpdateError:
+            partial.unlink(missing_ok=True)
+            raise
+        finally:
+            response.close()
+
+        if declared and downloaded < declared:
+            partial.unlink(missing_ok=True)
+            raise UpdateError("msg_update_truncated", got=downloaded, expected=declared)
+
+        partial.replace(target)
+        plausible, reason = looks_like_installer(target)
+        if not plausible:
+            target.unlink(missing_ok=True)
+            raise UpdateError("msg_update_not_installer", reason=reason)
+
+        try:
+            checksums_text = self.fetch_text(
+                checksums_url_for(release.url), not_found_key="msg_update_checksum_missing"
+            )
+            verify_checksum(target, parse_checksums(checksums_text), filename)
+        except UpdateError:
+            # A file that could not be checked is not left where it could be run.
+            target.unlink(missing_ok=True)
+            raise
+        if progress:
+            progress(100)
+        return target
+
+
+# --- Qt layer --------------------------------------------------------------
+
+
+def describe_error(tr_func: Callable, error: UpdateError) -> str:
+    """Turn an UpdateError into a sentence in the user's language.
+
+    A translation is used when the language file has one; it states the same
+    fact without the technical detail, which stays in the English fallback so a
+    bug report can carry it.
+    """
+    fallbacks = {
+        "msg_update_manifest_invalid": (
+            "The update information published on GitHub could not be read, so nothing was changed."
+        ),
+        "msg_update_not_newer": (
+            f"The published version ({error.params.get('version', '?')}) is not newer than the "
+            f"one you have ({error.params.get('current', '?')})."
+        ),
+        "msg_update_bad_host": (
+            "The update link does not point at a GitHub release, so it was not used: "
+            f"{error.params.get('reason', 'unknown')}."
+        ),
+        "msg_update_checksum_missing": (
+            "The release publishes no checksum for this file, so the download was not run."
+        ),
+        "msg_update_checksum_mismatch": (
+            "The downloaded file does not match the checksum published with the release, so it "
+            "was not run. Download it yourself from the release page if you trust it."
+        ),
+        "msg_update_not_installer": (
+            "The downloaded file is not a Windows installer, so it was not run."
+        ),
+        "msg_update_truncated": (
+            "The download stopped before it finished, so it was thrown away. Try again."
+        ),
+        "msg_update_too_large": "The download is larger than this program will accept.",
+        "msg_update_timeout": f"GitHub did not answer in time: {error.params.get('detail', '')}",
+        "msg_update_network": f"Could not reach GitHub: {error.params.get('detail', '')}",
+    }
+    fallback = fallbacks.get(error.key, "The update could not be completed.")
+    try:
+        return _tr(tr_func, error.key, fallback)
+    except IndexError, KeyError, TypeError:
+        return fallback
+
+
+class VersionChecker(QThread):
+    update_available = Signal(object)
+    no_update = Signal()
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        current_version: str,
+        updater: Updater | None = None,
+        language: str = "en",
+        parent=None,
+    ) -> None:
         super().__init__(parent)
         self.current_version = current_version
+        self.updater = updater or Updater()
+        self.language = language
+        self.error_detail: UpdateError | None = None
 
     def run(self) -> None:
         try:
-            response = requests.get(GITHUB_VERSION_URL, timeout=5)
-            response.raise_for_status()
-            data = response.json()
-
-            latest_version = data.get("version")
-            if (
-                latest_version
-                and compare_versions(latest_version, self.current_version) > 0
-            ):
-                self.update_available.emit(data)
-            else:
-                self.no_update.emit()
-        except requests.exceptions.RequestException as e:
-            self.error.emit(str(e))
-        except (json.JSONDecodeError, KeyError) as e:
-            self.error.emit(f"Data error: {e}")
+            release = self.updater.check(self.current_version, self.language)
+        except UpdateError as error:
+            self.failed.emit(error.key)
+            self.error_detail = error
+            return
+        except Exception as error:  # never let a traceback reach the window
+            self.error_detail = UpdateError("msg_update_network", detail=str(error))
+            self.failed.emit(self.error_detail.key)
+            return
+        if release is None:
+            self.no_update.emit()
+        else:
+            self.update_available.emit(release)
 
 
 class Downloader(QThread):
     progress = Signal(int)
     finished = Signal(str)
-    error = Signal(str)
+    failed = Signal(str)
 
-    def __init__(self, url: str, parent: QObject | None = None) -> None:
+    def __init__(
+        self, release: Release, updater: Updater | None = None, parent=None
+    ) -> None:
         super().__init__(parent)
-        self.url = url
+        self.release = release
+        self.updater = updater or Updater()
+        self.error_detail: UpdateError | None = None
 
     def run(self) -> None:
         try:
-            temp_dir = Path(tempfile.gettempdir())
-            filename = self.url.rstrip("/").split("/")[-1] or "localshare_update.exe"
-            save_path = temp_dir / filename
-
-            response = requests.get(self.url, stream=True, timeout=10)
-            response.raise_for_status()
-            total_size = int(response.headers.get("content-length", 0))
-
-            downloaded = 0
-            with open(save_path, "wb") as f:
-                for chunk in response.iter_content(chunk_size=8192):
-                    if chunk:
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if total_size > 0:
-                            percent = int((downloaded / total_size) * 100)
-                            self.progress.emit(percent)
-
-            self.finished.emit(str(save_path))
-        except Exception as e:
-            self.error.emit(str(e))
+            path = self.updater.download(self.release, progress=self.progress.emit)
+        except UpdateError as error:
+            self.error_detail = error
+            self.failed.emit(error.key)
+            return
+        except Exception as error:  # never let a traceback reach the window
+            self.error_detail = UpdateError("msg_update_network", detail=str(error))
+            self.failed.emit(self.error_detail.key)
+            return
+        self.finished.emit(str(path))
 
 
 class UpdateDialog(QDialog):
@@ -127,51 +497,42 @@ class UpdateDialog(QDialog):
             _tr(tr_func, "dialog_title_update_available", "Update Available")
         )
         self.setMinimumSize(450, 350)
-        self.setAccessibleName("Update available dialog")
+        self.setAccessibleName(
+            _tr(tr_func, "dialog_title_update_available", "Update Available")
+        )
 
         layout = QVBoxLayout(self)
-
         title_label = QLabel(
             f"<b>{_tr(tr_func, 'dialog_title_update_available', 'Update Available')} - v{new_version}</b>"
         )
         title_label.setAccessibleName(f"New version {new_version} available")
         layout.addWidget(title_label)
-
-        whats_new_label = QLabel(
-            f"<b>{_tr(tr_func, 'whats_new_title', 'Whats New')}:</b>"
+        layout.addWidget(
+            QLabel(f"<b>{_tr(tr_func, 'whats_new_title', 'Whats New')}:</b>")
         )
-        layout.addWidget(whats_new_label)
 
         self.text_area = QPlainTextEdit()
         self.text_area.setReadOnly(True)
         self.text_area.setPlainText(whats_new)
-        self.text_area.setAccessibleName("What's new")
+        self.text_area.setAccessibleName(_tr(tr_func, "whats_new_title", "Whats New"))
         layout.addWidget(self.text_area)
 
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
-
         self.btn_skip = QPushButton(
             _tr(tr_func, "button_skip_version", "Skip This Version")
         )
-        self.btn_skip.setAccessibleName("Skip this version")
         self.btn_remind = QPushButton(
             _tr(tr_func, "button_remind_later", "Remind Me Later")
         )
-        self.btn_remind.setAccessibleName("Remind me later")
         self.btn_update = QPushButton(_tr(tr_func, "button_update_now", "Update Now"))
-        self.btn_update.setAccessibleName("Update now")
         self.btn_update.setStyleSheet("font-weight: bold;")
-
-        btn_layout.addWidget(self.btn_skip)
-        btn_layout.addWidget(self.btn_remind)
-        btn_layout.addWidget(self.btn_update)
+        for button in (self.btn_skip, self.btn_remind, self.btn_update):
+            btn_layout.addWidget(button)
         layout.addLayout(btn_layout)
-
         self.btn_skip.clicked.connect(self.reject_skip)
         self.btn_remind.clicked.connect(self.reject_remind)
         self.btn_update.clicked.connect(self.accept_update)
-
         self.action: str = "remind"
 
     def reject_skip(self) -> None:
@@ -188,6 +549,8 @@ class UpdateDialog(QDialog):
 
 
 class UpdateManager(QObject):
+    """What the window talks to: a check, a download, and honest messages."""
+
     def __init__(
         self,
         parent_widget: QWidget,
@@ -195,6 +558,7 @@ class UpdateManager(QObject):
         load_config: Callable,
         save_config: Callable,
         current_version: str,
+        updater: Updater | None = None,
     ) -> None:
         super().__init__(parent_widget)
         self.parent_widget = parent_widget
@@ -202,23 +566,29 @@ class UpdateManager(QObject):
         self.load_config = load_config
         self.save_config = save_config
         self.current_version = current_version
-        self.silent: bool = False
+        self.updater = updater or Updater()
+        self.silent = False
         self.progress_dialog: QProgressDialog | None = None
         self.checker_thread: VersionChecker | None = None
         self.downloader_thread: Downloader | None = None
+        self.last_release: Release | None = None
 
+    # -- checking -----------------------------------------------------------
     def check_for_updates(self, silent: bool = True) -> None:
         self.silent = silent
-
         if sys.platform != "win32":
             if not silent:
                 QMessageBox.information(
                     self.parent_widget,
                     _tr(self.tr, "dialog_title_no_update", "No Update"),
-                    "Automatic updates are currently available on Windows only. Please download the latest release manually.",
+                    _tr(
+                        self.tr,
+                        "msg_updates_windows_only",
+                        "Automatic updates are available on Windows only. "
+                        "Download the latest release from the release page.",
+                    ),
                 )
             return
-
         if not silent:
             self.progress_dialog = QProgressDialog(
                 _tr(self.tr, "checking_updates", "Checking for updates..."),
@@ -231,46 +601,35 @@ class UpdateManager(QObject):
             self.progress_dialog.setCancelButton(None)
             self.progress_dialog.setModal(True)
             self.progress_dialog.show()
-
-        self.checker_thread = VersionChecker(self.current_version, self)
+        language = getattr(self.load_config(), "language", "en")
+        self.checker_thread = VersionChecker(
+            self.current_version, self.updater, language, self
+        )
         self.checker_thread.update_available.connect(self._on_update_available)
         self.checker_thread.no_update.connect(self._on_no_update)
-        self.checker_thread.error.connect(self._on_error)
-        self.checker_thread.finished.connect(self._cleanup_checker)
+        self.checker_thread.failed.connect(self._on_check_failed)
+        self.checker_thread.finished.connect(self._cleanup_progress)
         self.checker_thread.start()
 
-    def _cleanup_checker(self) -> None:
+    def _cleanup_progress(self) -> None:
         if self.progress_dialog:
             self.progress_dialog.close()
             self.progress_dialog = None
 
-    def _on_update_available(self, data: dict[str, Any]) -> None:
-        new_version = data.get("version", "")
-
-        if self.silent:
-            config = self.load_config()
-            if config.get("skipped_version") == new_version:
-                return
-
-        whats_new_data = data.get("whats_new", "")
+    def _on_update_available(self, release: Release) -> None:
+        self.last_release = release
         config = self.load_config()
-        lang = config.get("language", "en")
-
-        if isinstance(whats_new_data, dict):
-            whats_new = whats_new_data.get(
-                lang, _tr(self.tr, "msg_no_new_features", "No new features listed.")
-            )
-        else:
-            whats_new = str(whats_new_data)
-
-        dialog = UpdateDialog(new_version, whats_new, self.tr, self.parent_widget)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            if dialog.action == "update":
-                self._start_download(data.get("direct_download_url", ""))
-        else:
-            if dialog.action == "skip":
-                config["skipped_version"] = new_version
-                self.save_config(config)
+        if self.silent and getattr(config, "skipped_version", None) == release.version:
+            return
+        whats_new = release.whats_new
+        if not whats_new:
+            whats_new = _tr(self.tr, "msg_no_new_features", "No new features listed.")
+        dialog = UpdateDialog(release.version, whats_new, self.tr, self.parent_widget)
+        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.action == "update":
+            self._start_download(release)
+        elif dialog.action == "skip":
+            config.skipped_version = release.version
+            self.save_config(config)
 
     def _on_no_update(self) -> None:
         if not self.silent:
@@ -280,23 +639,15 @@ class UpdateManager(QObject):
                 _tr(self.tr, "msg_no_update", "You are using the latest version."),
             )
 
-    def _on_error(self, error_msg: str) -> None:
+    def _on_check_failed(self, _key: str) -> None:
+        error = getattr(self.checker_thread, "error_detail", None) or UpdateError(_key)
         if not self.silent:
-            QMessageBox.critical(
-                self.parent_widget,
-                _tr(self.tr, "dialog_title_error", "Error"),
-                _tr(self.tr, "msg_network_error", "Network error: {0}", error_msg),
+            self._report_error(
+                describe_error(self.tr, error), retry=self.check_for_updates
             )
 
-    def _start_download(self, url: str) -> None:
-        if not url:
-            QMessageBox.critical(
-                self.parent_widget,
-                _tr(self.tr, "dialog_title_error", "Error"),
-                "Download URL is empty.",
-            )
-            return
-
+    # -- downloading --------------------------------------------------------
+    def _start_download(self, release: Release) -> None:
         self.progress_dialog = QProgressDialog(
             _tr(self.tr, "downloading_update_label", "Downloading update..."),
             _tr(self.tr, "button_cancel", "Cancel"),
@@ -311,38 +662,85 @@ class UpdateManager(QObject):
         self.progress_dialog.setAutoClose(True)
         self.progress_dialog.setAutoReset(True)
 
-        self.downloader_thread = Downloader(url, self)
+        self.downloader_thread = Downloader(release, self.updater, self)
         self.progress_dialog.canceled.connect(self.downloader_thread.terminate)
-
         self.downloader_thread.progress.connect(self.progress_dialog.setValue)
         self.downloader_thread.finished.connect(self._on_download_finished)
-        self.downloader_thread.error.connect(self._on_download_error)
+        self.downloader_thread.failed.connect(self._on_download_failed)
         self.downloader_thread.start()
         self.progress_dialog.show()
 
     def _on_download_finished(self, file_path: str) -> None:
         if self.progress_dialog:
             self.progress_dialog.close()
-
+            self.progress_dialog = None
+        plausible, reason = looks_like_installer(Path(file_path))
+        if not plausible:
+            self._report_error(
+                describe_error(
+                    self.tr, UpdateError("msg_update_not_installer", reason=reason)
+                ),
+                retry=lambda: (
+                    self._start_download(self.last_release)
+                    if self.last_release
+                    else None
+                ),
+            )
+            return
         try:
             subprocess.Popen([file_path, "/VERYSILENT", "/SUPPRESSMSGBOXES"])
-            QCoreApplication.quit()
-        except Exception as e:
-            QMessageBox.critical(
-                self.parent_widget,
-                _tr(self.tr, "dialog_title_error", "Error"),
-                f"Failed to launch installer:\n{e}",
+        except OSError as error:
+            self._report_error(
+                _tr(
+                    self.tr,
+                    "msg_update_launch_failed",
+                    "Could not start the installer: {0}",
+                ).replace("{0}", str(error)),
+                retry=lambda: (
+                    self._start_download(self.last_release)
+                    if self.last_release
+                    else None
+                ),
             )
+            return
+        QCoreApplication.quit()
 
-    def _on_download_error(self, error_msg: str) -> None:
+    def _on_download_failed(self, key: str) -> None:
         if self.progress_dialog:
             self.progress_dialog.close()
-
-        reply = QMessageBox.critical(
-            self.parent_widget,
-            _tr(self.tr, "dialog_title_error", "Error"),
-            f"Download failed:\n{error_msg}\n\nDo you want to retry?",
-            QMessageBox.StandardButton.Retry | QMessageBox.StandardButton.Cancel,
+            self.progress_dialog = None
+        error = getattr(self.downloader_thread, "error_detail", None) or UpdateError(
+            key
         )
-        if reply == QMessageBox.StandardButton.Retry:
-            self._start_download(self.downloader_thread.url)
+        release = self.last_release
+        self._report_error(
+            describe_error(self.tr, error),
+            retry=(lambda: self._start_download(release)) if release else None,
+        )
+
+    def _report_error(self, message: str, retry: Callable | None = None) -> None:
+        """One place for a failure: the reason, a way to retry, and the release page."""
+        box = QMessageBox(self.parent_widget)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(_tr(self.tr, "dialog_title_error", "Error"))
+        box.setText(message)
+        retry_button = None
+        if retry is not None:
+            retry_button = box.addButton(
+                _tr(self.tr, "button_retry", "Try again"),
+                QMessageBox.ButtonRole.AcceptRole,
+            )
+        page_button = box.addButton(
+            _tr(self.tr, "button_open_release_page", "Open the release page"),
+            QMessageBox.ButtonRole.ActionRole,
+        )
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        clicked = box.clickedButton()
+        if retry_button is not None and clicked is retry_button:
+            retry()
+        elif clicked is page_button:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+
+            QDesktopServices.openUrl(QUrl(RELEASE_PAGE_URL))
