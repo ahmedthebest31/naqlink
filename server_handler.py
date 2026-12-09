@@ -26,6 +26,7 @@ from flask import (
     url_for,
 )
 from PySide6.QtCore import QObject, Signal
+from werkzeug.serving import WSGIRequestHandler
 from werkzeug.utils import secure_filename
 
 from network import get_local_ip
@@ -41,6 +42,7 @@ from security import (
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
 
 SESSION_HOURS = 12
+SERVER_NAME = "localShare"
 
 
 class WorkerSignals(QObject):
@@ -96,6 +98,24 @@ def is_inline_safe(filename: str) -> bool:
     """True when the file may be shown in place instead of downloaded."""
     extension = os.path.splitext(filename)[1].lower().lstrip(".")
     return extension in INLINE_EXTENSIONS
+
+
+def make_request_handler(log: Callable[[str], None]):
+    """Build a werkzeug request handler that hides its identity.
+
+    The default handler advertises 'Werkzeug/3.1.5 Python/3.14.10' on every
+    response, which tells a stranger on the network exactly what to try.
+    """
+
+    class Handler(WSGIRequestHandler):
+        def version_string(self) -> str:
+            return SERVER_NAME
+
+        def log(self, type, message, *args) -> None:
+            text = message % args if args else message
+            log(f"[Server] {text}")
+
+    return Handler
 
 
 def unique_filename(directory, filename):
@@ -411,15 +431,26 @@ class ServerThread(threading.Thread):
         self.signals = WorkerSignals()
         self.flask_app = create_app(settings, log=self.signals.log_message.emit)
         self.server = None
+        self.started_event = threading.Event()
+        self.error_message: str | None = None
 
     def run(self):
         try:
             from werkzeug.serving import make_server
 
+            log_emit = self.signals.log_message.emit
+
             class Server(threading.Thread):
                 def __init__(self, app, host, port, ssl_context=None):
                     super().__init__()
-                    self.srv = make_server(host, port, app, threaded=True, ssl_context=ssl_context)
+                    self.srv = make_server(
+                        host,
+                        port,
+                        app,
+                        threaded=True,
+                        ssl_context=ssl_context,
+                        request_handler=make_request_handler(log_emit),
+                    )
                     self.ctx = app.app_context()
                     self.ctx.push()
 
@@ -434,6 +465,7 @@ class ServerThread(threading.Thread):
             if ssl_context is False:
                 return
             self.server = Server(self.flask_app, self.settings.bind_address, self.port, ssl_context)
+            self.started_event.set()
             self.signals.server_started.emit(ip, self.port)
             self.server.start()
             self.server.join()
