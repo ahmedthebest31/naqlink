@@ -28,6 +28,7 @@ from flask import (
 from PySide6.QtCore import QObject, Signal
 from werkzeug.utils import secure_filename
 
+from network import get_local_ip
 from security import (
     FILE_CSP,
     LoginThrottle,
@@ -469,21 +470,5 @@ class ServerThread(threading.Thread):
             self.server.shutdown()
 
     def get_local_ip(self):
-        """Best-effort local IPv4 address using multiple strategies."""
-        candidates = set()
-        try:
-            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-                s.connect(("8.8.8.8", 80))
-                candidates.add(s.getsockname()[0])
-        except Exception:  # noqa: S110
-            pass
-        try:
-            hostname = socket.gethostname()
-            for info in socket.getaddrinfo(hostname, None, socket.AF_INET):
-                candidates.add(info[4][0])
-        except Exception:  # noqa: S110
-            pass
-        for ip in sorted(candidates):
-            if not ip.startswith("127.") and not ip.startswith("169.254."):
-                return ip
-        return "127.0.0.1"
+        """The address to advertise in the share URL."""
+        return get_local_ip(self.settings.bind_address)
