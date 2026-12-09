@@ -78,7 +78,7 @@ def verify_password(password: str, stored: str | None) -> bool:
             p=int(p),
             dklen=len(expected),
         )
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return False
     return hmac.compare_digest(candidate, expected)
 
@@ -117,13 +117,18 @@ class LoginThrottle:
         """Count one failed attempt and return the lockout applied, if any."""
         with self._lock:
             now = self._clock()
-            entry = self._state.setdefault(client, {"failures": 0.0, "until": 0.0, "lockouts": 0.0})
+            entry = self._state.setdefault(
+                client, {"failures": 0.0, "until": 0.0, "lockouts": 0.0}
+            )
             entry["failures"] += 1
             if entry["failures"] < self.max_failures:
                 return 0.0
             entry["failures"] = 0.0
             entry["lockouts"] += 1
-            duration = min(self.lockout_seconds * (2 ** (entry["lockouts"] - 1)), self.max_lockout_seconds)
+            duration = min(
+                self.lockout_seconds * (2 ** (entry["lockouts"] - 1)),
+                self.max_lockout_seconds,
+            )
             entry["until"] = now + duration
             return duration
 
@@ -135,7 +140,11 @@ class LoginThrottle:
         """Drop clients whose lockout expired long ago."""
         now = self._clock()
         with self._lock:
-            for client in [c for c, e in self._state.items() if e["until"] < now - older_than_seconds]:
+            for client in [
+                c
+                for c, e in self._state.items()
+                if e["until"] < now - older_than_seconds
+            ]:
                 del self._state[client]
 
 
@@ -163,7 +172,9 @@ def apply_security_headers(response, nonce: str | None = None, tls: bool = False
         "Permissions-Policy", "geolocation=(), camera=(), microphone=(), usb=()"
     )
     if nonce:
-        response.headers.setdefault("Content-Security-Policy", PAGE_CSP.format(nonce=nonce))
+        response.headers.setdefault(
+            "Content-Security-Policy", PAGE_CSP.format(nonce=nonce)
+        )
     if tls:
         response.headers.setdefault("Strict-Transport-Security", "max-age=86400")
     return response

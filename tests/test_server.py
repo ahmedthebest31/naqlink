@@ -168,7 +168,9 @@ def test_session_cookie_is_httponly_and_samesite(tmp_share):
 def test_login_redirect_ignores_external_next(tmp_share):
     app = make_app(tmp_share, password="secret")
     client = app.test_client()
-    resp = client.post("/login", data={"password": "secret", "next": "https://evil.example/"})
+    resp = client.post(
+        "/login", data={"password": "secret", "next": "https://evil.example/"}
+    )
     assert resp.headers["Location"] in ("/", "http://localhost/")
 
 
@@ -365,14 +367,21 @@ def test_delete_refuses_to_leave_the_share(tmp_share):
     outside = tmp_share + "-sibling"
     os.makedirs(outside, exist_ok=True)
     client = make_app(tmp_share, allow_delete=True).test_client()
-    assert client.post("/api/delete", json={"path": "../" + os.path.basename(outside)}).status_code == 400
+    assert (
+        client.post(
+            "/api/delete", json={"path": "../" + os.path.basename(outside)}
+        ).status_code
+        == 400
+    )
 
 
 def test_rename_keeps_unicode(tmp_share):
     with open(os.path.join(tmp_share, "old.txt"), "w", encoding="utf-8") as f:
         f.write("x")
     client = make_app(tmp_share, allow_delete=True).test_client()
-    resp = client.post("/api/rename", json={"path": "old.txt", "name": "\u0645\u0644\u0641.txt"})
+    resp = client.post(
+        "/api/rename", json={"path": "old.txt", "name": "\u0645\u0644\u0641.txt"}
+    )
     assert resp.status_code == 200
     assert resp.get_json()["name"] == "\u0645\u0644\u0641.txt"
     assert os.path.exists(os.path.join(tmp_share, "\u0645\u0644\u0641.txt"))
@@ -383,7 +392,10 @@ def test_rename_reports_a_name_clash(tmp_share):
         with open(os.path.join(tmp_share, name), "w", encoding="utf-8") as f:
             f.write("x")
     client = make_app(tmp_share, allow_delete=True).test_client()
-    assert client.post("/api/rename", json={"path": "a.txt", "name": "b.txt"}).status_code == 409
+    assert (
+        client.post("/api/rename", json={"path": "a.txt", "name": "b.txt"}).status_code
+        == 409
+    )
 
 
 def test_delete_requires_csrf_when_a_password_is_set(tmp_share):
@@ -394,15 +406,22 @@ def test_delete_requires_csrf_when_a_password_is_set(tmp_share):
     client.post("/login", data={"password": "secret"})
     assert client.post("/api/delete", json={"path": "keep.txt"}).status_code == 400
     token = csrf_from(client.get("/").data)
-    resp = client.post("/api/delete", json={"path": "keep.txt"}, headers={"X-CSRF-Token": token})
+    resp = client.post(
+        "/api/delete", json={"path": "keep.txt"}, headers={"X-CSRF-Token": token}
+    )
     assert resp.status_code == 200
 
 
 def test_delete_buttons_appear_only_when_allowed(tmp_share):
     with open(os.path.join(tmp_share, "a.txt"), "w", encoding="utf-8") as f:
         f.write("x")
-    assert b'data-action="delete"' not in make_app(tmp_share).test_client().get("/").data
-    assert b'data-action="delete"' in make_app(tmp_share, allow_delete=True).test_client().get("/").data
+    assert (
+        b'data-action="delete"' not in make_app(tmp_share).test_client().get("/").data
+    )
+    assert (
+        b'data-action="delete"'
+        in make_app(tmp_share, allow_delete=True).test_client().get("/").data
+    )
 
 
 def test_zip_download_contains_the_folder(tmp_share):
@@ -471,7 +490,9 @@ def test_upload_is_written_atomically(tmp_share):
     client = app.test_client()
     data = {"filetoupload": (io.BytesIO(b"x" * 5000), "big.bin")}
     client.post("/", data=data, content_type="multipart/form-data")
-    leftovers = [name for name in os.listdir(os.path.join(tmp_share, ".localshare-tmp"))]
+    leftovers = [
+        name for name in os.listdir(os.path.join(tmp_share, ".localshare-tmp"))
+    ]
     assert leftovers == []
     assert os.path.getsize(os.path.join(tmp_share, "big.bin")) == 5000
 
@@ -480,7 +501,10 @@ def test_upload_over_the_cap_is_refused(tmp_share):
     app = make_app(tmp_share, allow_upload=True, max_upload_size_mb=1)
     client = app.test_client()
     data = {"filetoupload": (io.BytesIO(b"x" * (2 * 1024 * 1024)), "too.bin")}
-    assert client.post("/", data=data, content_type="multipart/form-data").status_code == 413
+    assert (
+        client.post("/", data=data, content_type="multipart/form-data").status_code
+        == 413
+    )
     assert not os.path.exists(os.path.join(tmp_share, "too.bin"))
 
 
@@ -532,7 +556,9 @@ def test_chunked_upload_reports_a_gap(tmp_share):
 def test_chunked_upload_refuses_an_oversized_file(tmp_share):
     app = make_app(tmp_share, allow_upload=True, max_upload_size_mb=1)
     client = app.test_client()
-    resp = client.post("/api/upload/init", json={"name": "big.bin", "size": 5 * 1024 * 1024})
+    resp = client.post(
+        "/api/upload/init", json={"name": "big.bin", "size": 5 * 1024 * 1024}
+    )
     assert resp.status_code == 413
 
 
@@ -548,7 +574,10 @@ def test_chunked_upload_abort_removes_the_part_file(tmp_share):
 
 def test_chunked_upload_needs_upload_enabled(tmp_share):
     client = make_app(tmp_share).test_client()
-    assert client.post("/api/upload/init", json={"name": "a.bin", "size": 10}).status_code == 403
+    assert (
+        client.post("/api/upload/init", json={"name": "a.bin", "size": 10}).status_code
+        == 403
+    )
 
 
 def test_api_list_returns_rows(tmp_share):
@@ -602,7 +631,19 @@ def test_media_state_round_trip(tmp_share, tmp_path_factory):
     app = make_app(tmp_share, state_dir=str(state_dir))
     client = app.test_client()
     key = "movie.mp4|10|20"
-    assert client.post("/api/media/state", json={"key": key, "device": "phone", "position": 615, "duration": 3600, "name": "movie.mp4"}).status_code == 200
+    assert (
+        client.post(
+            "/api/media/state",
+            json={
+                "key": key,
+                "device": "phone",
+                "position": 615,
+                "duration": 3600,
+                "name": "movie.mp4",
+            },
+        ).status_code
+        == 200
+    )
     state = client.get(f"/api/media/state?key={key}&device=phone").get_json()
     assert state["position"] == 615
     items = client.get("/api/media/continue?device=phone").get_json()["items"]
@@ -612,7 +653,9 @@ def test_media_state_round_trip(tmp_share, tmp_path_factory):
 def test_media_state_can_be_switched_off(tmp_share, tmp_path_factory):
     state_dir = tmp_path_factory.mktemp("state")
     app = make_app(tmp_share, state_dir=str(state_dir), media_sync=False)
-    resp = app.test_client().post("/api/media/state", json={"key": "k", "device": "d", "position": 5})
+    resp = app.test_client().post(
+        "/api/media/state", json={"key": "k", "device": "d", "position": 5}
+    )
     assert resp.status_code == 403
 
 
@@ -623,7 +666,16 @@ def test_continue_watching_appears_on_the_page(tmp_share, tmp_path_factory):
     app = make_app(tmp_share, state_dir=str(state_dir))
     client = app.test_client()
     key = f"movie.mp4|10|{int(os.stat(os.path.join(tmp_share, 'movie.mp4')).st_mtime)}"
-    client.post("/api/media/state", json={"key": key, "device": "phone", "position": 300, "duration": 3600, "name": "movie.mp4"})
+    client.post(
+        "/api/media/state",
+        json={
+            "key": key,
+            "device": "phone",
+            "position": 300,
+            "duration": 3600,
+            "name": "movie.mp4",
+        },
+    )
     page = client.get("/").data
     assert b"Continue watching" in page
     assert b"/watch/movie.mp4" in page
@@ -700,7 +752,11 @@ def test_guest_link_serves_only_that_file(tmp_share):
     client = app.test_client()
     client.post("/login", data={"password": "secret"})
     token = csrf_from(client.get("/").data)
-    created = client.post("/api/guest-links", json={"path": "shared.txt", "minutes": 30}, headers={"X-CSRF-Token": token})
+    created = client.post(
+        "/api/guest-links",
+        json={"path": "shared.txt", "minutes": 30},
+        headers={"X-CSRF-Token": token},
+    )
     assert created.status_code == 200
     url = created.get_json()["url"]
 
@@ -720,7 +776,9 @@ def test_guest_link_expires(tmp_share):
         f.write("x")
     app = make_app(tmp_share)
     client = app.test_client()
-    created = client.post("/api/guest-links", json={"path": "a.txt", "minutes": 1}).get_json()
+    created = client.post(
+        "/api/guest-links", json={"path": "a.txt", "minutes": 1}
+    ).get_json()
     code = created["code"]
     assert client.get(f"/g/{code}").status_code == 200
     # age the link past its expiry
@@ -735,7 +793,9 @@ def test_guest_link_for_a_folder(tmp_share):
         f.write(b"\xff\xd8\xff")
     app = make_app(tmp_share)
     client = app.test_client()
-    created = client.post("/api/guest-links", json={"path": "album", "minutes": 10}).get_json()
+    created = client.post(
+        "/api/guest-links", json={"path": "album", "minutes": 10}
+    ).get_json()
     page = client.get(created["url"])
     assert page.status_code == 200
     assert b"one.jpg" in page.data
@@ -746,5 +806,7 @@ def test_guest_link_for_a_folder(tmp_share):
 def test_guest_link_refuses_traversal(tmp_share):
     app = make_app(tmp_share)
     client = app.test_client()
-    resp = client.post("/api/guest-links", json={"path": "../etc/passwd", "minutes": 10})
+    resp = client.post(
+        "/api/guest-links", json={"path": "../etc/passwd", "minutes": 10}
+    )
     assert resp.status_code == 404

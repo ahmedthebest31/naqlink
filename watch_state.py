@@ -28,7 +28,7 @@ class WatchStore:
     def _load(self) -> None:
         try:
             self._data = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except OSError, ValueError:
             self._data = {}
 
     def _save(self) -> None:
@@ -37,7 +37,9 @@ class WatchStore:
         temp.write_text(json.dumps(self._data), encoding="utf-8")
         temp.replace(self.path)
 
-    def record(self, key: str, device: str, position: float, duration: float, name: str = "") -> dict:
+    def record(
+        self, key: str, device: str, position: float, duration: float, name: str = ""
+    ) -> dict:
         position = max(0.0, float(position))
         duration = max(0.0, float(duration))
         with self._lock:
@@ -60,16 +62,24 @@ class WatchStore:
                 return None
             if device:
                 return entry.get(device)
-            latest = max(entry.values(), key=lambda item: item.get("updated", 0), default=None)
+            latest = max(
+                entry.values(), key=lambda item: item.get("updated", 0), default=None
+            )
             return latest
 
-    def continue_watching(self, device: str | None = None, limit: int = 10) -> list[dict]:
+    def continue_watching(
+        self, device: str | None = None, limit: int = 10
+    ) -> list[dict]:
         items = []
         with self._lock:
             for key, entry in self._data.items():
                 best = entry.get(device) if device else None
                 if best is None:
-                    best = max(entry.values(), key=lambda item: item.get("updated", 0), default=None)
+                    best = max(
+                        entry.values(),
+                        key=lambda item: item.get("updated", 0),
+                        default=None,
+                    )
                 if not best or best.get("finished"):
                     continue
                 if best.get("position", 0) < 5:

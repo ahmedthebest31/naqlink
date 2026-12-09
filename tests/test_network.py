@@ -78,7 +78,9 @@ def test_get_local_ip_prefers_the_default_route_over_the_lowest_string(monkeypat
 
 def test_get_local_ip_falls_back_to_loopback(monkeypatch):
     monkeypatch.setattr(network, "primary_ipv4", lambda: None)
-    monkeypatch.setattr(network, "list_ipv4_addresses", lambda include_loopback=False: [])
+    monkeypatch.setattr(
+        network, "list_ipv4_addresses", lambda include_loopback=False: []
+    )
     assert get_local_ip() == "127.0.0.1"
 
 
@@ -89,7 +91,9 @@ def test_get_local_ip_honours_a_preferred_address(monkeypatch):
 
 def test_list_ipv4_addresses_puts_loopback_last(monkeypatch):
     monkeypatch.setattr(
-        network, "_interface_addresses", lambda: [LocalAddress("127.0.0.1", "lo"), LocalAddress("192.168.0.5", "wlan0")]
+        network,
+        "_interface_addresses",
+        lambda: [LocalAddress("127.0.0.1", "lo"), LocalAddress("192.168.0.5", "wlan0")],
     )
     monkeypatch.setattr(network, "_hostname_addresses", list)
     monkeypatch.setattr(network, "primary_ipv4", lambda: "192.168.0.5")
@@ -98,9 +102,13 @@ def test_list_ipv4_addresses_puts_loopback_last(monkeypatch):
 
 
 def test_is_reachable_from_network(monkeypatch):
-    monkeypatch.setattr(network, "list_ipv4_addresses", lambda include_loopback=True: [])
+    monkeypatch.setattr(
+        network, "list_ipv4_addresses", lambda include_loopback=True: []
+    )
     assert not is_reachable_from_network()
     monkeypatch.setattr(
-        network, "list_ipv4_addresses", lambda include_loopback=True: [LocalAddress("192.168.0.5")]
+        network,
+        "list_ipv4_addresses",
+        lambda include_loopback=True: [LocalAddress("192.168.0.5")],
     )
     assert is_reachable_from_network()

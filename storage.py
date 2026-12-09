@@ -273,18 +273,24 @@ def build_zip(root, relative: str = "", show_hidden: bool = False) -> Path:
     ) as handle:
         archive_path = Path(handle.name)
     try:
-        with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        with zipfile.ZipFile(
+            archive_path, "w", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
             for folder, subfolders, files in os.walk(target):
                 if not show_hidden:
-                    subfolders[:] = [name for name in subfolders if not is_hidden_name(name)]
+                    subfolders[:] = [
+                        name for name in subfolders if not is_hidden_name(name)
+                    ]
                 for name in files:
                     if is_hidden_name(name) and not show_hidden:
                         continue
                     full = Path(folder) / name
                     if not full.is_file():
                         continue
-                    arcname = Path(archive_name).stem + "/" + str(
-                        full.relative_to(target).as_posix()
+                    arcname = (
+                        Path(archive_name).stem
+                        + "/"
+                        + str(full.relative_to(target).as_posix())
                     )
                     archive.write(full, arcname)
     except Exception:

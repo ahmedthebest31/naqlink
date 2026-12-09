@@ -47,3 +47,32 @@ def test_languages_offered_have_files():
 def test_rtl_languages_are_recognised():
     assert main.is_rtl("ar") is True
     assert main.is_rtl("en") is False
+
+
+def test_every_language_has_the_same_keys_as_english():
+    import json
+    import os
+
+    folder = main.LANGUAGES_DIR
+    with open(os.path.join(folder, "en.json"), encoding="utf-8") as handle:
+        english = json.load(handle)
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json") or name == "en.json":
+            continue
+        with open(os.path.join(folder, name), encoding="utf-8") as handle:
+            other = json.load(handle)
+        missing = sorted(set(english) - set(other))
+        assert not missing, f"{name} is missing {missing}"
+        assert all(other[key] for key in other)
+
+
+def test_arabic_is_offered_and_switches_direction(qapp):
+    main.load_translations()
+    assert "ar" in main.available_languages()
+    assert main.is_rtl("ar")
+    from PySide6.QtCore import Qt
+
+    main.apply_layout_direction(qapp, "ar")
+    assert qapp.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    main.apply_layout_direction(qapp, "en")
+    assert qapp.layoutDirection() == Qt.LayoutDirection.LeftToRight

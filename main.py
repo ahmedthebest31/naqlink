@@ -199,6 +199,9 @@ class AboutDialog(QDialog):
         layout.addWidget(email)
         layout.addStretch()
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(
+            tr("about_dialog_close_button")
+        )
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
@@ -262,6 +265,9 @@ class FirstRunDialog(QDialog):
         )
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
             tr("first_run_continue")
+        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
+            tr("button_cancel")
         )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)

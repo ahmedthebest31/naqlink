@@ -24,7 +24,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-GITHUB_VERSION_URL = "https://raw.githubusercontent.com/ahmedthebest31/localShare/main/version.json"
+GITHUB_VERSION_URL = (
+    "https://raw.githubusercontent.com/ahmedthebest31/localShare/main/version.json"
+)
 
 
 def _tr(tr_func: Callable, key: str, fallback: str, *args) -> str:
@@ -64,7 +66,10 @@ class VersionChecker(QThread):
             data = response.json()
 
             latest_version = data.get("version")
-            if latest_version and compare_versions(latest_version, self.current_version) > 0:
+            if (
+                latest_version
+                and compare_versions(latest_version, self.current_version) > 0
+            ):
                 self.update_available.emit(data)
             else:
                 self.no_update.emit()
@@ -109,20 +114,32 @@ class Downloader(QThread):
 
 
 class UpdateDialog(QDialog):
-    def __init__(self, new_version: str, whats_new: str, tr_func: Callable, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        new_version: str,
+        whats_new: str,
+        tr_func: Callable,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self.tr_func = tr_func
-        self.setWindowTitle(_tr(tr_func, "dialog_title_update_available", "Update Available"))
+        self.setWindowTitle(
+            _tr(tr_func, "dialog_title_update_available", "Update Available")
+        )
         self.setMinimumSize(450, 350)
         self.setAccessibleName("Update available dialog")
 
         layout = QVBoxLayout(self)
 
-        title_label = QLabel(f"<b>{_tr(tr_func, 'dialog_title_update_available', 'Update Available')} - v{new_version}</b>")
+        title_label = QLabel(
+            f"<b>{_tr(tr_func, 'dialog_title_update_available', 'Update Available')} - v{new_version}</b>"
+        )
         title_label.setAccessibleName(f"New version {new_version} available")
         layout.addWidget(title_label)
 
-        whats_new_label = QLabel(f"<b>{_tr(tr_func, 'whats_new_title', 'Whats New')}:</b>")
+        whats_new_label = QLabel(
+            f"<b>{_tr(tr_func, 'whats_new_title', 'Whats New')}:</b>"
+        )
         layout.addWidget(whats_new_label)
 
         self.text_area = QPlainTextEdit()
@@ -134,9 +151,13 @@ class UpdateDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
 
-        self.btn_skip = QPushButton(_tr(tr_func, "button_skip_version", "Skip This Version"))
+        self.btn_skip = QPushButton(
+            _tr(tr_func, "button_skip_version", "Skip This Version")
+        )
         self.btn_skip.setAccessibleName("Skip this version")
-        self.btn_remind = QPushButton(_tr(tr_func, "button_remind_later", "Remind Me Later"))
+        self.btn_remind = QPushButton(
+            _tr(tr_func, "button_remind_later", "Remind Me Later")
+        )
         self.btn_remind.setAccessibleName("Remind me later")
         self.btn_update = QPushButton(_tr(tr_func, "button_update_now", "Update Now"))
         self.btn_update.setAccessibleName("Update now")
@@ -236,7 +257,9 @@ class UpdateManager(QObject):
         lang = config.get("language", "en")
 
         if isinstance(whats_new_data, dict):
-            whats_new = whats_new_data.get(lang, _tr(self.tr, "msg_no_new_features", "No new features listed."))
+            whats_new = whats_new_data.get(
+                lang, _tr(self.tr, "msg_no_new_features", "No new features listed.")
+            )
         else:
             whats_new = str(whats_new_data)
 
@@ -251,15 +274,27 @@ class UpdateManager(QObject):
 
     def _on_no_update(self) -> None:
         if not self.silent:
-            QMessageBox.information(self.parent_widget, _tr(self.tr, "dialog_title_no_update", "No Update"), _tr(self.tr, "msg_no_update", "You are using the latest version."))
+            QMessageBox.information(
+                self.parent_widget,
+                _tr(self.tr, "dialog_title_no_update", "No Update"),
+                _tr(self.tr, "msg_no_update", "You are using the latest version."),
+            )
 
     def _on_error(self, error_msg: str) -> None:
         if not self.silent:
-            QMessageBox.critical(self.parent_widget, _tr(self.tr, "dialog_title_error", "Error"), _tr(self.tr, "msg_network_error", "Network error: {0}", error_msg))
+            QMessageBox.critical(
+                self.parent_widget,
+                _tr(self.tr, "dialog_title_error", "Error"),
+                _tr(self.tr, "msg_network_error", "Network error: {0}", error_msg),
+            )
 
     def _start_download(self, url: str) -> None:
         if not url:
-            QMessageBox.critical(self.parent_widget, _tr(self.tr, "dialog_title_error", "Error"), "Download URL is empty.")
+            QMessageBox.critical(
+                self.parent_widget,
+                _tr(self.tr, "dialog_title_error", "Error"),
+                "Download URL is empty.",
+            )
             return
 
         self.progress_dialog = QProgressDialog(
@@ -269,7 +304,9 @@ class UpdateManager(QObject):
             100,
             self.parent_widget,
         )
-        self.progress_dialog.setWindowTitle(_tr(self.tr, "downloading_update_title", "Downloading Update"))
+        self.progress_dialog.setWindowTitle(
+            _tr(self.tr, "downloading_update_title", "Downloading Update")
+        )
         self.progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
         self.progress_dialog.setAutoClose(True)
         self.progress_dialog.setAutoReset(True)
@@ -291,7 +328,11 @@ class UpdateManager(QObject):
             subprocess.Popen([file_path, "/VERYSILENT", "/SUPPRESSMSGBOXES"])
             QCoreApplication.quit()
         except Exception as e:
-            QMessageBox.critical(self.parent_widget, _tr(self.tr, "dialog_title_error", "Error"), f"Failed to launch installer:\n{e}")
+            QMessageBox.critical(
+                self.parent_widget,
+                _tr(self.tr, "dialog_title_error", "Error"),
+                f"Failed to launch installer:\n{e}",
+            )
 
     def _on_download_error(self, error_msg: str) -> None:
         if self.progress_dialog:

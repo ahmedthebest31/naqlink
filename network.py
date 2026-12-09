@@ -65,7 +65,7 @@ def _interface_addresses() -> list[LocalAddress]:
         import struct
 
         names = [name for _, name in socket.if_nameindex()]
-    except (ImportError, OSError, AttributeError):
+    except ImportError, OSError, AttributeError:
         return found
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -73,7 +73,9 @@ def _interface_addresses() -> list[LocalAddress]:
         for name in names:
             try:
                 packed = fcntl.ioctl(
-                    sock.fileno(), 0x8915, struct.pack("256s", name.encode("utf-8")[:15])
+                    sock.fileno(),
+                    0x8915,
+                    struct.pack("256s", name.encode("utf-8")[:15]),
                 )
                 found.append(LocalAddress(socket.inet_ntoa(packed[20:24]), name))
             except OSError:
@@ -128,4 +130,6 @@ def get_local_ip(preferred: str | None = None) -> str:
 
 def is_reachable_from_network() -> bool:
     """False when the only address we have is loopback."""
-    return any(not item.is_loopback for item in list_ipv4_addresses(include_loopback=False))
+    return any(
+        not item.is_loopback for item in list_ipv4_addresses(include_loopback=False)
+    )

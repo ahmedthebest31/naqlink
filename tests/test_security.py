@@ -1,4 +1,3 @@
-
 import pytest
 
 from security import (
@@ -68,7 +67,9 @@ def test_throttle_lockout_expires():
 
 def test_throttle_escalates_and_caps():
     clock = FakeClock()
-    throttle = LoginThrottle(max_failures=1, lockout_seconds=10, max_lockout_seconds=25, clock=clock)
+    throttle = LoginThrottle(
+        max_failures=1, lockout_seconds=10, max_lockout_seconds=25, clock=clock
+    )
     assert throttle.record_failure("ip") == 10
     clock.now += 11
     assert throttle.record_failure("ip") == 20

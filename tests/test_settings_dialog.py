@@ -1,4 +1,3 @@
-
 from app_settings import AppConfig
 from settings_dialog import SettingsDialog
 

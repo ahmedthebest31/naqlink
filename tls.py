@@ -34,7 +34,7 @@ def certificate_hosts(hostnames) -> tuple[list[str], list[str]]:
 def _read_meta(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return {}
 
 
@@ -67,7 +67,9 @@ def ensure_certificate(directory, hostnames, force: bool = False) -> tuple[str, 
     key_path = directory / KEY_FILE
     meta_path = directory / META_FILE
 
-    dns_names, ip_addresses = certificate_hosts(["localhost", "127.0.0.1"] + list(hostnames))
+    dns_names, ip_addresses = certificate_hosts(
+        ["localhost", "127.0.0.1"] + list(hostnames)
+    )
     meta = _read_meta(meta_path)
     reusable = (
         not force
@@ -100,7 +102,9 @@ def ensure_certificate(directory, hostnames, force: bool = False) -> tuple[str, 
         .not_valid_after(now + dt.timedelta(days=VALID_DAYS))
         .add_extension(x509.SubjectAlternativeName(san), critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
+        )
         .sign(key, hashes.SHA256())
     )
 

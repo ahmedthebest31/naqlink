@@ -96,6 +96,13 @@ class SettingsDialog(QDialog):
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        # Qt's own translations are not always installed, so name the buttons here.
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            self._t("button_ok")
+        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(
+            self._t("button_cancel")
+        )
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)

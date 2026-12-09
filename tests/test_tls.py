@@ -8,7 +8,9 @@ from tls import CERT_FILE, KEY_FILE, ensure_certificate
 def test_certificate_is_created_with_the_expected_names(tmp_path):
     from cryptography import x509
 
-    cert_path, key_path = ensure_certificate(tmp_path, ["192.168.1.50", "myshare.local"])
+    cert_path, key_path = ensure_certificate(
+        tmp_path, ["192.168.1.50", "myshare.local"]
+    )
     assert cert_path.endswith(CERT_FILE)
     assert key_path.endswith(KEY_FILE)
 

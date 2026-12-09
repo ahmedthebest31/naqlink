@@ -46,7 +46,9 @@ def test_advertiser_registers_and_stops(monkeypatch):
             calls["closed"] = True
 
     class FakeServiceInfo:
-        def __init__(self, type_, name, addresses=None, port=None, properties=None, server=None):
+        def __init__(
+            self, type_, name, addresses=None, port=None, properties=None, server=None
+        ):
             self.type = type_
             self.name = name
             self.addresses = addresses
@@ -54,7 +56,9 @@ def test_advertiser_registers_and_stops(monkeypatch):
             self.server = server
 
     fake = types.SimpleNamespace(
-        Zeroconf=FakeZeroconf, ServiceInfo=FakeServiceInfo, IPVersion=types.SimpleNamespace(V4Only="v4")
+        Zeroconf=FakeZeroconf,
+        ServiceInfo=FakeServiceInfo,
+        IPVersion=types.SimpleNamespace(V4Only="v4"),
     )
     monkeypatch.setitem(__import__("sys").modules, "zeroconf", fake)
 

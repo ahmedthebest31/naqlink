@@ -23,7 +23,10 @@ from storage import (
 @pytest.mark.parametrize(
     "raw,expected",
     [
-        ("\u062a\u0642\u0631\u064a\u0631-\u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639.pdf", "\u062a\u0642\u0631\u064a\u0631-\u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639.pdf"),
+        (
+            "\u062a\u0642\u0631\u064a\u0631-\u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639.pdf",
+            "\u062a\u0642\u0631\u064a\u0631-\u0627\u0644\u0627\u062c\u062a\u0645\u0627\u0639.pdf",
+        ),
         ("\u0444\u0430\u0439\u043b.txt", "\u0444\u0430\u0439\u043b.txt"),
         ("\u5831\u544a\u66f8.docx", "\u5831\u544a\u66f8.docx"),
         ("\U0001f389 party.mp4", "\U0001f389 party.mp4"),
@@ -109,7 +112,9 @@ def test_list_directory_reports_size_and_date(tmp_path):
 def test_list_directory_hides_dotfiles(tmp_path):
     (tmp_path / ".env").write_text("x", encoding="utf-8")
     assert list_directory(tmp_path) == []
-    assert [entry.name for entry in list_directory(tmp_path, show_hidden=True)] == [".env"]
+    assert [entry.name for entry in list_directory(tmp_path, show_hidden=True)] == [
+        ".env"
+    ]
 
 
 def test_list_directory_skips_symlinks_that_point_nowhere(tmp_path):

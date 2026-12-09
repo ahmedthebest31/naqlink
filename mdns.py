@@ -47,7 +47,9 @@ def zeroconf_available() -> bool:
 class MdnsAdvertiser:
     """Publishes a hostname and an _http._tcp service for the share."""
 
-    def __init__(self, hostname: str, port: int, address: str, secure: bool = False) -> None:
+    def __init__(
+        self, hostname: str, port: int, address: str, secure: bool = False
+    ) -> None:
         self.hostname = hostname
         self.port = port
         self.address = address

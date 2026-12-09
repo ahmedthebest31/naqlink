@@ -135,5 +135,6 @@
     "first_run_password_group": "Who can open it",
     "first_run_password_check": "Ask for a password before showing the folder",
     "first_run_password_hint": "Pick a password now and give it only to the people you want to reach the folder.",
-    "first_run_continue": "Start sharing"
+    "first_run_continue": "Start sharing",
+    "button_ok": "OK"
 }
