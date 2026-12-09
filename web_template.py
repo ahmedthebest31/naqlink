@@ -5,7 +5,7 @@
 # Uses Jinja2 {{ variables }} and {% raw %} blocks for the CSS/JS sections.
 HTML_TEMPLATE = """
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang }}" dir="{{ direction }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -384,6 +384,30 @@ HTML_TEMPLATE = """
         .icon-archive::after { content: "\\1F4E6"; }
         .icon-text::after { content: "\\1F4DD"; }
         .file-name { flex: 1; min-width: 0; }
+        .file-meta {
+            color: var(--text-muted);
+            font-size: 0.8125rem;
+            white-space: nowrap;
+            flex-shrink: 0;
+            font-variant-numeric: tabular-nums;
+        }
+        .icon-folder::after { content: "\\1F4C1"; }
+        .breadcrumbs { margin: 0 0 1rem; }
+        .breadcrumbs ol {
+            list-style: none;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.15rem;
+            margin: 0;
+            padding: 0;
+            font-size: 0.9375rem;
+        }
+        .breadcrumbs li + li::before {
+            content: "/";
+            margin-inline-end: 0.4rem;
+            color: var(--text-muted);
+        }
+        .breadcrumbs [aria-current="page"] { color: var(--text); font-weight: 600; }
         .file-download {
             color: var(--text-muted);
             font-size: 1.125rem;
@@ -405,7 +429,8 @@ HTML_TEMPLATE = """
         }
         .file-list.grid-view .icon { width: 56px; height: 56px; font-size: 1.75rem; border-radius: 12px; }
         .file-list.grid-view .file-name { word-break: break-all; }
-        .file-list.grid-view .file-download { display: none; }
+        .file-list.grid-view .file-download,
+        .file-list.grid-view .file-meta { display: none; }
         .empty {
             padding: 2rem 1rem;
             text-align: center;
@@ -564,7 +589,7 @@ HTML_TEMPLATE = """
             {% if allow_upload %}
             <section class="card" id="uploadCard" aria-labelledby="upload-heading">
                 <h2 class="card-title" id="upload-heading">Upload File</h2>
-                <form method="post" enctype="multipart/form-data" id="uploadForm">
+                <form method="post" enctype="multipart/form-data" id="uploadForm" action="{{ url_for('index', path=current_path) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <label for="filetoupload">Choose a file to upload</label>
                     <div class="upload-row">
@@ -590,17 +615,38 @@ HTML_TEMPLATE = """
                     <button type="button" id="searchClear" class="search-clear" aria-label="Clear search" hidden>&#215;</button>
                 </div>
                 <p class="sr-only" id="searchStatus" role="status" aria-live="polite"></p>
+                <nav class="breadcrumbs" aria-label="Folder path">
+                    <ol>
+                        {% for crumb in crumbs %}
+                        <li>
+                            {% if loop.last %}
+                            <span aria-current="page">{{ crumb.name }}</span>
+                            {% else %}
+                            <a href="{{ url_for('index', path=crumb.path) }}">{{ crumb.name }}</a>
+                            {% endif %}
+                        </li>
+                        {% endfor %}
+                    </ol>
+                </nav>
                 <ul id="file-list" class="file-list">
                     {% for file in files %}
                     <li class="file-item">
-                        <a class="file-link" href="{{ url_for('download_file', filename=file.name) }}">
+                        {% if file.is_dir %}
+                        <a class="file-link is-folder" href="{{ url_for('index', path=file.relative) }}">
                             <span class="icon {{ file.icon }}" aria-hidden="true"></span>
                             <span class="file-name">{{ file.name }}</span>
-                            <span class="file-download" aria-hidden="true">&#8595;</span>
+                            <span class="file-meta">{{ file.modified|human_time }}</span>
                         </a>
+                        {% else %}
+                        <a class="file-link" href="{{ url_for('download_file', filename=file.relative) }}">
+                            <span class="icon {{ file.icon }}" aria-hidden="true"></span>
+                            <span class="file-name">{{ file.name }}</span>
+                            <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
+                        </a>
+                        {% endif %}
                     </li>
                     {% else %}
-                    <li class="empty">No files found.</li>
+                    <li class="empty">This folder is empty.</li>
                     {% endfor %}
                     <li class="empty" id="noResults" hidden>No files match your search.</li>
                 </ul>
@@ -818,7 +864,7 @@ HTML_TEMPLATE = """
                 if (modal && previewContent && previewClose && fileList) {
                     fileList.addEventListener('click', function (e) {
                         var link = e.target.closest ? e.target.closest('.file-link') : null;
-                        if (!link || !modal) { return; }
+                        if (!link || !modal || link.classList.contains('is-folder')) { return; }
                         var nameEl = link.querySelector('.file-name');
                         if (!nameEl) { return; }
                         var kind = previewKind(nameEl.textContent);

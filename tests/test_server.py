@@ -314,3 +314,30 @@ def test_images_stay_inline_for_preview(tmp_share):
         f.write(b"\x89PNG\r\n\x1a\n")
     resp = make_app(tmp_share).test_client().get("/files/cat.png")
     assert resp.headers["Content-Disposition"].startswith("inline")
+
+
+def test_folder_navigation_lists_subfolder(tmp_share):
+    os.makedirs(os.path.join(tmp_share, "photos"))
+    with open(os.path.join(tmp_share, "photos", "a.jpg"), "wb") as f:
+        f.write(b"\xff\xd8\xff")
+    client = make_app(tmp_share).test_client()
+    page = client.get("/").data
+    assert b"photos" in page
+    sub = client.get("/?path=photos")
+    assert sub.status_code == 200
+    assert b"a.jpg" in sub.data
+    assert b"breadcrumbs" in sub.data
+
+
+def test_listing_shows_size_and_date(tmp_share):
+    with open(os.path.join(tmp_share, "note.txt"), "w", encoding="utf-8") as f:
+        f.write("hello world")
+    page = make_app(tmp_share).test_client().get("/").data.decode()
+    assert "11 B" in page
+    assert "file-meta" in page
+
+
+def test_folder_traversal_is_refused(tmp_share):
+    client = make_app(tmp_share).test_client()
+    assert client.get("/?path=../").status_code == 404
+    assert client.get("/?path=..%2f..%2fetc").status_code == 404

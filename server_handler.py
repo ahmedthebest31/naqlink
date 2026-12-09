@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import functools
-import mimetypes
 import os
 import secrets
 import socket
@@ -39,6 +38,14 @@ from security import (
     ensure_csrf_token,
     hash_password,
     verify_password,
+)
+from storage import (
+    UnsafePath,
+    human_size,
+    human_time,
+    list_directory,
+    path_is_hidden,
+    unique_filename,
 )
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
 
@@ -147,17 +154,6 @@ def check_bind_available(host: str, port: int) -> str | None:
     return None
 
 
-def unique_filename(directory, filename):
-    """Return a filename inside directory that does not collide with an existing file."""
-    base, ext = os.path.splitext(filename)
-    candidate = filename
-    counter = 1
-    while os.path.exists(os.path.join(directory, candidate)):
-        candidate = f"{base} ({counter}){ext}"
-        counter += 1
-    return candidate
-
-
 def create_app(settings: ServerSettings, log: Callable[[str], None] | None = None) -> Flask:
     """Build the Flask application described by settings."""
     if log is None:
@@ -228,35 +224,22 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         except Exception:
             return request.remote_addr or "unknown"
 
-    def is_hidden(name: str) -> bool:
-        return name.startswith(".")
-
     def hidden_allowed() -> bool:
         return bool(app.config["SHOW_HIDDEN"])
-
-    def path_is_hidden(relative: str) -> bool:
-        parts = [part for part in relative.replace("\\", "/").split("/") if part]
-        return any(is_hidden(part) for part in parts)
 
     def may_serve(relative: str) -> bool:
         return hidden_allowed() or not path_is_hidden(relative)
 
-    def get_file_icon(filename):
-        mime_type, _ = mimetypes.guess_type(filename)
-        if not mime_type:
-            return "icon-file"
-        main_type = mime_type.split('/')[0]
-        if main_type == "video":
-            return "icon-video"
-        if main_type == "audio":
-            return "icon-audio"
-        if main_type == "image":
-            return "icon-image"
-        if main_type == "text":
-            return "icon-text"
-        if "zip" in mime_type or "rar" in mime_type:
-            return "icon-archive"
-        return "icon-file"
+    def breadcrumbs(relative: str) -> list[dict]:
+        """Crumbs from the share root down to the current folder."""
+        crumbs = [{"name": "localShare", "path": ""}]
+        walked = []
+        for part in relative.split("/"):
+            if not part:
+                continue
+            walked.append(part)
+            crumbs.append({"name": part, "path": "/".join(walked)})
+        return crumbs
 
     def serve_share_file(relative: str, as_attachment: bool | None = None):
         """Send one file out of the share with a content type we trust.
@@ -298,9 +281,13 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             "lang": app.config["LANGUAGE"],
             "csrf_token": ensure_csrf_token(session),
             "password_enabled": password_required(),
+            "direction": "rtl" if app.config["LANGUAGE"] == "ar" else "ltr",
         }
         context.update(extra)
         return context
+
+    app.jinja_env.filters["human_size"] = human_size
+    app.jinja_env.filters["human_time"] = human_time
 
     @app.after_request
     def harden(response):
@@ -401,17 +388,24 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
                 file.save(upload_path_real)
                 log(f"[Upload] Success: '{saved_name}' from {user}")
 
-        file_info_list = []
+        current = request.args.get("path", "")
         try:
-            for f in sorted(os.listdir(app.config['SHARE_PATH'])):
-                if is_hidden(f) and not hidden_allowed():
-                    continue
-                if os.path.isfile(os.path.join(app.config['SHARE_PATH'], f)):
-                    file_info_list.append({"name": f, "icon": get_file_icon(f)})
-        except Exception as e:
+            entries = list_directory(app.config['SHARE_PATH'], current, hidden_allowed())
+        except UnsafePath:
+            log(f"[Security] Blocked a listing request from {client_ip()} for '{current}'")
+            abort(404)
+        except OSError as e:
             log(f"[Error] Could not list files: {e}")
+            entries = []
 
-        html = render_template_string(HTML_TEMPLATE, files=file_info_list, **page_context())
+        html = render_template_string(
+            HTML_TEMPLATE,
+            files=entries,
+            current_path=current,
+            crumbs=breadcrumbs(current),
+            parent_path=current.rsplit("/", 1)[0] if "/" in current else "",
+            **page_context(),
+        )
         response = Response(html, mimetype="text/html")
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Pragma'] = 'no-cache'

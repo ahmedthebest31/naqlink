@@ -192,3 +192,20 @@ def test_icons_by_type():
     assert icon_for("bundle.zip") == "icon-archive"
     assert icon_for("thing.bin") == "icon-file"
     assert icon_for("folder", is_dir=True) == "icon-folder"
+
+
+def test_human_size():
+    from storage import human_size
+
+    assert human_size(0) == "0 B"
+    assert human_size(512) == "512 B"
+    assert human_size(2048) == "2 KB"
+    assert human_size(1536 * 1024) == "1.5 MB"
+    assert human_size(5 * 1024**3) == "5.0 GB"
+
+
+def test_human_time_is_readable():
+    from storage import human_time
+
+    assert len(human_time(0)) == 16
+    assert "-" in human_time(0)

@@ -37,6 +37,27 @@ class Entry:
     icon: str
 
 
+def human_size(size: int) -> str:
+    """Format a byte count the way a file manager does."""
+    if size < 1024:
+        return f"{size} B"
+    value = float(size)
+    for unit in ("KB", "MB", "GB", "TB"):
+        value /= 1024
+        if value < 1024:
+            if value >= 100 or unit == "KB":
+                return f"{value:.0f} {unit}"
+            return f"{value:.1f} {unit}"
+    return f"{value:.1f} PB"
+
+
+def human_time(timestamp: float) -> str:
+    """Local date and time for a file's modified stamp."""
+    import datetime as dt
+
+    return dt.datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")
+
+
 def is_hidden_name(name: str) -> bool:
     return name.startswith(".")
 
