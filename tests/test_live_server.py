@@ -1,6 +1,7 @@
 """Tests that talk to a real server thread over HTTP."""
 
 import socket
+import time
 
 import pytest
 import requests
@@ -64,3 +65,33 @@ def test_range_request_is_supported(live, tmp_path):
     )
     assert response.status_code == 206
     assert response.content == b"234"
+
+
+def test_stopping_the_server_closes_the_port(live):
+    live.stop()
+    time.sleep(0.2)
+    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", live.port), timeout=1):
+        pass
+
+
+def test_a_second_start_reports_the_busy_port(tmp_path):
+    port = free_port()
+    first = ServerThread(
+        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+    )
+    first.start()
+    assert first.started_event.wait(timeout=10)
+
+    second = ServerThread(
+        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+    )
+    messages = []
+    second.signals.log_message.connect(messages.append)
+    second.start()
+    second.join(timeout=10)
+
+    assert not second.is_alive()
+    assert not second.started_event.is_set()
+    assert second.error_message is not None
+    assert "already in use" in second.error_message
+    first.stop()

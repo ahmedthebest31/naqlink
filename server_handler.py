@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import functools
 import mimetypes
 import os
@@ -115,7 +116,35 @@ def make_request_handler(log: Callable[[str], None]):
             text = message % args if args else message
             log(f"[Server] {text}")
 
+        def log_message(self, format, *args) -> None:
+            text = format % args if args else format
+            log(f"[Server] {text}")
+
     return Handler
+
+
+def describe_bind_error(error: OSError, host: str, port: int) -> str:
+    """Turn a socket error into a sentence the window can show."""
+    import errno
+
+    if error.errno == errno.EADDRINUSE:
+        return f"Port {port} is already in use by another program. Pick a different port."
+    if error.errno == errno.EACCES:
+        return f"Permission denied for port {port}. Ports below 1024 need administrator rights."
+    if error.errno == errno.EADDRNOTAVAIL:
+        return f"The address {host} is not available on this computer any more. Pick another interface."
+    return f"Could not start the server on {host}:{port}: {error}"
+
+
+def check_bind_available(host: str, port: int) -> str | None:
+    """Return a readable error when the address cannot be bound, else None."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind((host, port))
+        except OSError as error:
+            return describe_bind_error(error, host, port)
+    return None
 
 
 def unique_filename(directory, filename):
@@ -453,29 +482,62 @@ class ServerThread(threading.Thread):
                     )
                     self.ctx = app.app_context()
                     self.ctx.push()
+                    self.serving = threading.Event()
 
                 def run(self):
-                    self.srv.serve_forever()
+                    self.serving.set()
+                    try:
+                        self.srv.serve_forever()
+                    except ValueError:
+                        # The listening socket was closed while we were starting.
+                        pass
 
                 def shutdown(self):
                     self.srv.shutdown()
+
+                def close(self):
+                    self.srv.server_close()
+                    try:
+                        self.ctx.pop()
+                    except Exception as error:  # pragma: no cover - teardown only
+                        log_emit(f"[Error] {error}")
 
             ip = self.get_local_ip()
             ssl_context = self._build_ssl_context(ip)
             if ssl_context is False:
                 return
-            self.server = Server(self.flask_app, self.settings.bind_address, self.port, ssl_context)
+
+            busy = check_bind_available(self.settings.bind_address, self.port)
+            if busy:
+                self.error_message = busy
+                self.signals.log_message.emit(f"[Error] {busy}")
+                return
+
+            try:
+                self.server = Server(
+                    self.flask_app, self.settings.bind_address, self.port, ssl_context
+                )
+            except SystemExit:
+                # werkzeug calls sys.exit(1) instead of raising when the port is taken.
+                self.error_message = describe_bind_error(
+                    OSError(errno.EADDRINUSE, "address already in use"),
+                    self.settings.bind_address,
+                    self.port,
+                )
+                self.signals.log_message.emit(f"[Error] {self.error_message}")
+                return
+
+            self.server.start()
+            self.server.serving.wait(timeout=5)
             self.started_event.set()
             self.signals.server_started.emit(ip, self.port)
-            self.server.start()
             self.server.join()
 
         except OSError as e:
-            if "address already in use" in str(e).lower():
-                self.signals.log_message.emit(f"[Error] Port {self.port} is already in use.")
-            else:
-                self.signals.log_message.emit(f"[Error] {e}")
+            self.error_message = describe_bind_error(e, self.settings.bind_address, self.port)
+            self.signals.log_message.emit(f"[Error] {self.error_message}")
         except Exception as e:
+            self.error_message = str(e)
             self.signals.log_message.emit(f"[Error] {e}")
         finally:
             self.signals.server_stopped.emit()
@@ -497,9 +559,21 @@ class ServerThread(threading.Thread):
         return (cert_path, key_path)
 
     def stop(self):
-        if self.server is not None and self.server.is_alive():
+        """Stop the server and close the listening socket.
+
+        shutdown() alone only ends the serve_forever loop; the socket stays
+        bound until server_close(), so a second start on the same port failed
+        with 'address already in use' until this was fixed.
+        """
+        server = self.server
+        if server is None:
+            return
+        if server.is_alive():
             self.signals.log_message.emit("log_server_stopping")
-            self.server.shutdown()
+            server.serving.wait(timeout=5)
+            server.shutdown()
+            server.join(timeout=5)
+        server.close()
 
     def get_local_ip(self):
         """The address to advertise in the share URL."""
