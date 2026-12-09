@@ -95,3 +95,56 @@ def test_a_second_start_reports_the_busy_port(tmp_path):
     assert second.error_message is not None
     assert "already in use" in second.error_message
     first.stop()
+
+
+def test_activity_is_tracked(tmp_path):
+    port = free_port()
+    thread = ServerThread(
+        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+    )
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    try:
+        before = thread.flask_app.config["ACTIVITY"]["last"]
+        time.sleep(0.05)
+        requests.get(f"http://127.0.0.1:{port}/", timeout=5)
+        assert thread.flask_app.config["ACTIVITY"]["last"] > before
+    finally:
+        thread.stop()
+        thread.join(timeout=5)
+
+
+def test_server_stops_itself_when_idle(tmp_path):
+    port = free_port()
+    thread = ServerThread(
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            idle_timeout_minutes=0.01,  # six tenths of a second
+        )
+    )
+    thread.idle_check_seconds = 0.2
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    thread.join(timeout=10)
+    assert not thread.is_alive()
+    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
+        pass
+
+
+def test_idle_watch_can_be_switched_off(tmp_path):
+    port = free_port()
+    thread = ServerThread(
+        ServerSettings(
+            port=port, share_path=str(tmp_path), bind_address="127.0.0.1", idle_timeout_minutes=0
+        )
+    )
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    try:
+        assert thread._idle_watcher is None
+        assert requests.get(f"http://127.0.0.1:{port}/", timeout=5).status_code == 200
+    finally:
+        thread.stop()
+        thread.join(timeout=5)

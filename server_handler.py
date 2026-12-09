@@ -152,6 +152,7 @@ class ServerSettings:
     cert_dir: str | None = None
     state_dir: str | None = None
     media_sync: bool = True
+    idle_timeout_minutes: float = 30
     language: str = "en"
 
 
@@ -443,6 +444,13 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
     app.jinja_env.filters["human_size"] = human_size
     app.jinja_env.filters["human_time"] = human_time
+
+    activity = {"last": time.time()}
+    app.config["ACTIVITY"] = activity
+
+    @app.before_request
+    def note_activity():
+        activity["last"] = time.time()
 
     @app.before_request
     def track_device():
@@ -1146,6 +1154,8 @@ class ServerThread(threading.Thread):
         self.server = None
         self.started_event = threading.Event()
         self.error_message: str | None = None
+        self.idle_check_seconds = 5.0
+        self._idle_watcher: threading.Thread | None = None
 
     def run(self):
         try:
@@ -1215,6 +1225,7 @@ class ServerThread(threading.Thread):
             self.server.serving.wait(timeout=5)
             self.started_event.set()
             self.signals.server_started.emit(ip, self.port)
+            self._start_idle_watch()
             self.server.join()
 
         except OSError as e:
@@ -1225,6 +1236,29 @@ class ServerThread(threading.Thread):
             self.signals.log_message.emit(f"[Error] {e}")
         finally:
             self.signals.server_stopped.emit()
+
+    def _start_idle_watch(self) -> None:
+        """Stop the server when nobody has asked for anything for a while."""
+        timeout_minutes = self.settings.idle_timeout_minutes
+        if not timeout_minutes or timeout_minutes <= 0:
+            return
+        activity = self.flask_app.config["ACTIVITY"]
+        limit = float(timeout_minutes) * 60
+
+        def watch() -> None:
+            while self.server is not None and self.server.is_alive():
+                time.sleep(self.idle_check_seconds)
+                idle_for = time.time() - activity["last"]
+                if idle_for >= limit:
+                    minutes = int(limit // 60) or round(limit / 60, 1)
+                    self.signals.log_message.emit(
+                        f"[Info] Stopping the server after {minutes} minutes without visitors."
+                    )
+                    self.stop()
+                    return
+
+        self._idle_watcher = threading.Thread(target=watch, name="localShareIdle", daemon=True)
+        self._idle_watcher.start()
 
     def _build_ssl_context(self, primary_ip):
         """Return a werkzeug ssl_context tuple, None for plain HTTP, or False on failure."""
