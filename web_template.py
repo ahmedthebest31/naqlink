@@ -387,12 +387,13 @@ HTML_TEMPLATE = """
             font-size: 1.25rem;
             line-height: 1;
         }
-        .icon::after { content: "\\1F4C4"; }
-        .icon-video::after { content: "\\1F3AC"; }
-        .icon-audio::after { content: "\\1F3B5"; }
-        .icon-image::after { content: "\\1F5BC"; }
-        .icon-archive::after { content: "\\1F4E6"; }
-        .icon-text::after { content: "\\1F4DD"; }
+        .icon svg { display: block; }
+        .icon-video { color: #7C3AED; }
+        .icon-audio { color: #0E7490; }
+        .icon-image { color: #15803D; }
+        .icon-archive { color: #B45309; }
+        .icon-text { color: #334155; }
+        .icon-folder { color: #B45309; }
         .file-name { flex: 1; min-width: 0; }
         .file-meta {
             color: var(--text-muted);
@@ -401,7 +402,6 @@ HTML_TEMPLATE = """
             flex-shrink: 0;
             font-variant-numeric: tabular-nums;
         }
-        .icon-folder::after { content: "\\1F4C1"; }
         .breadcrumbs { margin: 0 0 1rem; }
         .breadcrumbs ol {
             list-style: none;
@@ -1199,16 +1199,25 @@ LOGIN_TEMPLATE = """
 # by /api/list after an upload or a delete, so the markup exists in one place.
 ROW_TEMPLATE = """
 <li class="file-item">
+{% set icons = {
+    'icon-file': '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path>',
+    'icon-folder': '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>',
+    'icon-video': '<rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M10 9.5l5 2.5-5 2.5z"></path>',
+    'icon-audio': '<path d="M9 18V6l10-2v12"></path><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="16" r="2"></circle>',
+    'icon-image': '<rect x="3" y="4" width="18" height="16" rx="2"></rect><circle cx="8.5" cy="9.5" r="1.5"></circle><path d="M21 16l-5-5-9 9"></path>',
+    'icon-archive': '<path d="M4 5h16v4H4z"></path><path d="M6 9v10h12V9"></path><path d="M10 13h4"></path>',
+    'icon-text': '<path d="M6 3h9l4 4v14H6z"></path><path d="M9 12h7"></path><path d="M9 16h7"></path>'
+} %}
     {% if file.is_dir %}
     <a class="file-link is-folder" href="{{ url_for('index', path=file.relative) }}">
-        <span class="icon {{ file.icon }}" aria-hidden="true"></span>
+        <span class="icon {{ file.icon }}" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{ icons.get(file.icon, icons['icon-file'])|safe }}</svg></span>
         <span class="file-name">{{ file.name }}</span>
         <span class="file-meta">{{ file.modified|human_time }}</span>
     </a>
     {% else %}
     {% set playable = file.icon in ('icon-video', 'icon-audio') %}
     <a class="file-link" href="{{ url_for('watch', filename=file.relative) if playable else url_for('download_file', filename=file.relative) }}">
-        <span class="icon {{ file.icon }}" aria-hidden="true"></span>
+        <span class="icon {{ file.icon }}" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{ icons.get(file.icon, icons['icon-file'])|safe }}</svg></span>
         <span class="file-name">{{ file.name }}</span>
         <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
     </a>
