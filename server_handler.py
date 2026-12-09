@@ -29,6 +29,7 @@ from flask import (
     session,
     url_for,
 )
+from markupsafe import escape
 from PySide6.QtCore import QObject, Signal
 from werkzeug.serving import WSGIRequestHandler
 
@@ -59,7 +60,13 @@ from storage import (
 )
 from subtitles import find_sidecar, load_track
 from watch_state import WatchStore
-from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE, PLAYER_TEMPLATE, ROW_TEMPLATE
+from web_template import (
+    GUEST_TEMPLATE,
+    HTML_TEMPLATE,
+    LOGIN_TEMPLATE,
+    PLAYER_TEMPLATE,
+    ROW_TEMPLATE,
+)
 
 SESSION_HOURS = 12
 SERVER_NAME = "localShare"
@@ -664,6 +671,25 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         log(f"[Files] Renamed '{relative}' to '{target.name}' for {client_ip()}")
         return {"ok": True, "name": target.name}
 
+    guest_links: dict[str, dict] = {}
+    app.extensions["localshare_guest_links"] = guest_links
+    guest_lock = threading.Lock()
+    guest_ttl_max = 24 * 3600
+
+    def prune_guest_links() -> None:
+        now = time.time()
+        with guest_lock:
+            for code in [key for key, item in guest_links.items() if item["expires"] < now]:
+                guest_links.pop(code, None)
+
+    def guest_entry(code: str) -> dict:
+        prune_guest_links()
+        with guest_lock:
+            entry = guest_links.get(code)
+        if not entry:
+            abort(404)
+        return entry
+
     uploads: dict[str, dict] = {}
     uploads_lock = threading.Lock()
     chunk_size = 4 * 1024 * 1024
@@ -918,6 +944,134 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         devices.disconnect(name)
         log(f"[Devices] Disconnected {name} at the owner's request.")
         return {"ok": True}
+
+    @app.post("/api/guest-links")
+    @login_required
+    def api_guest_link():
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+        payload = json_payload()
+        relative = payload.get("path", "")
+        try:
+            resolve_within(app.config["SHARE_PATH"], relative)
+        except UnsafePath:
+            abort(404)
+        if not may_serve(relative):
+            abort(404)
+        try:
+            minutes = int(payload.get("minutes") or 60)
+        except (TypeError, ValueError):
+            abort(400, "Bad expiry")
+        minutes = max(1, min(minutes, guest_ttl_max // 60))
+        prune_guest_links()
+        code = secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8]
+        with guest_lock:
+            guest_links[code] = {
+                "path": relative,
+                "expires": time.time() + minutes * 60,
+                "created": time.time(),
+            }
+        log(f"[Share] Guest link for '{relative or '/'}' created, valid for {minutes} minutes.")
+        return {
+            "code": code,
+            "url": url_for("guest_page", code=code, _external=False),
+            "expires_in": minutes * 60,
+        }
+
+    def guest_target(code: str):
+        entry = guest_entry(code)
+        relative = entry["path"]
+        try:
+            target = resolve_within(app.config["SHARE_PATH"], relative)
+        except UnsafePath:
+            abort(404)
+        if not target.exists():
+            abort(404)
+        return entry, target
+
+    @app.get("/g/<code>")
+    def guest_page(code):
+        entry, target = guest_target(code)
+        is_dir = target.is_dir()
+        entries = []
+        if is_dir:
+            try:
+                entries = list_directory(app.config["SHARE_PATH"], entry["path"], False)
+            except (UnsafePath, OSError):
+                entries = []
+        rows = [
+            "<li><a href=\""
+            + url_for("guest_file", code=code, filename=item.relative)
+            + "\">"
+            + '<span class="file-name">'
+            + escape(item.name)
+            + "</span><span class=\"file-meta\">"
+            + ("" if item.is_dir else human_size(item.size))
+            + "</span></a></li>"
+            if not item.is_dir
+            else "<li><span class=\"file-name\">" + escape(item.name) + "/</span></li>"
+            for item in entries
+        ]
+        html = render_template_string(
+            GUEST_TEMPLATE,
+            name=os.path.basename(entry["path"]) or "localShare",
+            is_dir=is_dir,
+            rows=rows,
+            file_url=url_for("guest_file", code=code, filename=entry["path"]) if not is_dir else "",
+            zip_url=url_for("guest_zip", code=code) if is_dir else "",
+            watch_url=url_for("guest_watch", code=code) if not is_dir and media_kind(entry["path"]) else "",
+            expires_at=time.strftime("%H:%M", time.localtime(entry["expires"])),
+            csp_nonce=new_nonce(),
+            lang=app.config["LANGUAGE"],
+            direction="rtl" if app.config["LANGUAGE"] == "ar" else "ltr",
+        )
+        return Response(html, mimetype="text/html")
+
+    @app.get("/g/<code>/file")
+    def guest_file(code):
+        entry, target = guest_target(code)
+        if target.is_dir():
+            abort(404)
+        return serve_share_file(entry["path"])
+
+    @app.get("/g/<code>/zip")
+    def guest_zip(code):
+        entry, target = guest_target(code)
+        if not target.is_dir():
+            abort(404)
+        archive_path = build_zip(app.config["SHARE_PATH"], entry["path"], False)
+        response = send_file(
+            archive_path,
+            as_attachment=True,
+            download_name=(os.path.basename(entry["path"]) or "localShare") + ".zip",
+            mimetype="application/zip",
+        )
+        response.call_on_close(lambda: archive_path.unlink(missing_ok=True))
+        return response
+
+    @app.get("/g/<code>/watch")
+    def guest_watch(code):
+        entry, target = guest_target(code)
+        if target.is_dir() or not media_kind(entry["path"]):
+            abort(404)
+        mime_type, _ = mimetypes.guess_type(entry["path"])
+        html = render_template_string(
+            PLAYER_TEMPLATE,
+            name=os.path.basename(entry["path"]),
+            media_key=media_key(entry["path"]),
+            media_url=url_for("guest_file", code=code, filename=entry["path"]),
+            mime_type=mime_type or "",
+            subtitle_url="",
+            subtitle_label="",
+            index_url=url_for("guest_page", code=code),
+            media_sync=False,
+            device_name="",
+            csp_nonce=new_nonce(),
+            csrf_token=ensure_csrf_token(session),
+            lang=app.config["LANGUAGE"],
+            direction="rtl" if app.config["LANGUAGE"] == "ar" else "ltr",
+        )
+        return Response(html, mimetype="text/html")
 
     @app.get("/api/list")
     @login_required

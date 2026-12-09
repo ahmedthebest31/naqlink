@@ -355,6 +355,10 @@ HTML_TEMPLATE = """
         .file-item .file-link { flex: 1; min-width: 0; }
         .row-actions { display: inline-flex; gap: 0.35rem; flex-shrink: 0; align-items: center; }
         .row-actions a.btn-icon { text-decoration: none; }
+        .guest-out { margin-top: 1rem; }
+        .guest-out label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+        .guest-out input { width: 100%; min-height: 44px; padding: 0.5rem; border: 1px solid var(--border-strong);
+                           border-radius: 8px; background: var(--surface-alt); color: var(--text); font-size: 1rem; }
         .row-actions .btn-icon { width: 44px; height: auto; }
         .file-link {
             display: flex;
@@ -662,6 +666,10 @@ HTML_TEMPLATE = """
                 </div>
                 <p class="sr-only" id="searchStatus" role="status" aria-live="polite"></p>
                 <p class="sr-only" id="actionStatus" role="status" aria-live="polite"></p>
+                <div class="guest-out" id="guestOut" hidden>
+                    <label for="guestUrl">Guest link</label>
+                    <input type="text" id="guestUrl" readonly>
+                </div>
                 <nav class="breadcrumbs" aria-label="Folder path">
                     <ol>
                         {% for crumb in crumbs %}
@@ -836,6 +844,21 @@ HTML_TEMPLATE = """
                                     announce('Could not delete ' + name + '.');
                                 }
                             }).catch(function () { announce('Could not delete ' + name + '.'); });
+                        } else if (action === 'guest') {
+                            var minutes = window.prompt('How many minutes should this guest link work?', '60');
+                            if (!minutes) { return; }
+                            postJson('/api/guest-links', { path: path, minutes: parseInt(minutes, 10) || 60 }).then(function (result) {
+                                if (!result.ok) { announce('Could not create a guest link.'); return; }
+                                var box = doc.getElementById('guestOut');
+                                var field = doc.getElementById('guestUrl');
+                                if (box && field) {
+                                    field.value = window.location.origin + result.body.url;
+                                    box.hidden = false;
+                                    field.focus();
+                                    field.select();
+                                }
+                                announce('Guest link ready for ' + name + '. It expires in ' + minutes + ' minutes.');
+                            });
                         } else if (action === 'rename') {
                             var newName = window.prompt('New name for ' + name, name);
                             if (!newName || newName === name) { return; }
@@ -1254,6 +1277,9 @@ ROW_TEMPLATE = """
     {% endif %}
     {% if allow_delete or not file.is_dir %}
     <div class="row-actions">
+        <button type="button" class="btn-icon" data-action="guest" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Create a guest link for {{ file.name }}" title="Guest link">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"></path><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"></path></svg>
+        </button>
         {% if not file.is_dir %}
         <a class="btn-icon" href="{{ url_for('download_file', filename=file.relative) }}" download aria-label="Download {{ file.name }}" title="Download">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 3v12"></path><path d="M7 12l5 5 5-5"></path><path d="M5 21h14"></path></svg>
@@ -1436,6 +1462,64 @@ PLAYER_TEMPLATE = """
             });
         })();
     </script>
+</body>
+</html>
+"""
+
+
+# What a guest sees: only the one file or folder the link was made for, with
+# no way to walk up to the rest of the share.
+GUEST_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ direction }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light dark">
+    <title>{{ name }} - localShare</title>
+    <style nonce="{{ csp_nonce }}">
+        :root { color-scheme: light dark; --bg: #F8FAFC; --surface: #FFFFFF; --text: #111827;
+                --muted: #374151; --border: #E5E7EB; --btn: #1E40AF; --btn-text: #FFFFFF; --focus: #1E40AF; }
+        @media (prefers-color-scheme: dark) {
+            :root { --bg: #0F172A; --surface: #1E293B; --text: #F1F5F9; --muted: #CBD5E1;
+                    --border: #334155; --btn: #93C5FD; --btn-text: #0F172A; --focus: #FBBF24; }
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.5;
+               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+        main { max-width: 760px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+        h1 { font-size: 1.5rem; margin: 0 0 0.25rem; word-break: break-all; }
+        .hint { color: var(--muted); margin: 0 0 1.5rem; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px;
+               padding: 0.625rem 1.25rem; border-radius: 8px; background: var(--btn); color: var(--btn-text);
+               text-decoration: none; font-weight: 600; }
+        .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+        .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem; }
+        :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+        ul { list-style: none; padding: 0; margin: 0; }
+        li { border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;
+             background: var(--surface); }
+        li a { color: inherit; text-decoration: none; display: flex; gap: 0.75rem; align-items: center; }
+        li a:hover { text-decoration: underline; }
+        .file-meta { margin-inline-start: auto; color: var(--muted); font-size: 0.8125rem; }
+        .icon svg { display: block; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>{{ name }}</h1>
+        <p class="hint">Shared through a guest link. It stops working at {{ expires_at }}.</p>
+        <div class="actions">
+            {% if file_url %}<a class="btn" href="{{ file_url }}" download>Download</a>{% endif %}
+            {% if watch_url %}<a class="btn secondary" href="{{ watch_url }}">Play</a>{% endif %}
+            {% if zip_url %}<a class="btn" href="{{ zip_url }}">Download all as zip</a>{% endif %}
+        </div>
+        {% if rows %}
+        <ul>
+            {% for row in rows %}{{ row|safe }}{% endfor %}
+        </ul>
+        {% endif %}
+    </main>
 </body>
 </html>
 """

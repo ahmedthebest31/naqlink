@@ -689,3 +689,62 @@ def test_upload_label_uses_the_device_name(tmp_share):
     client.post("/", data=data, content_type="multipart/form-data")
     names = os.listdir(tmp_share)
     assert any("from phone" in name for name in names)
+
+
+def test_guest_link_serves_only_that_file(tmp_share):
+    with open(os.path.join(tmp_share, "shared.txt"), "w", encoding="utf-8") as f:
+        f.write("hello guest")
+    with open(os.path.join(tmp_share, "private.txt"), "w", encoding="utf-8") as f:
+        f.write("secret")
+    app = make_app(tmp_share, password="secret")
+    client = app.test_client()
+    client.post("/login", data={"password": "secret"})
+    token = csrf_from(client.get("/").data)
+    created = client.post("/api/guest-links", json={"path": "shared.txt", "minutes": 30}, headers={"X-CSRF-Token": token})
+    assert created.status_code == 200
+    url = created.get_json()["url"]
+
+    guest = app.test_client()  # a different browser, not signed in
+    page = guest.get(url)
+    assert page.status_code == 200
+    assert b"shared.txt" in page.data
+    download = guest.get(url + "/file")
+    assert download.status_code == 200
+    assert download.data == b"hello guest"
+    assert guest.get("/").status_code == 302
+    assert guest.get("/files/private.txt").status_code == 302
+
+
+def test_guest_link_expires(tmp_share):
+    with open(os.path.join(tmp_share, "a.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    app = make_app(tmp_share)
+    client = app.test_client()
+    created = client.post("/api/guest-links", json={"path": "a.txt", "minutes": 1}).get_json()
+    code = created["code"]
+    assert client.get(f"/g/{code}").status_code == 200
+    # age the link past its expiry
+    app.extensions["localshare_guest_links"][code]["expires"] = 0
+    assert client.get(f"/g/{code}").status_code == 404
+    assert client.get(f"/g/{code}/file").status_code == 404
+
+
+def test_guest_link_for_a_folder(tmp_share):
+    os.makedirs(os.path.join(tmp_share, "album"))
+    with open(os.path.join(tmp_share, "album", "one.jpg"), "wb") as f:
+        f.write(b"\xff\xd8\xff")
+    app = make_app(tmp_share)
+    client = app.test_client()
+    created = client.post("/api/guest-links", json={"path": "album", "minutes": 10}).get_json()
+    page = client.get(created["url"])
+    assert page.status_code == 200
+    assert b"one.jpg" in page.data
+    zipped = client.get(created["url"] + "/zip")
+    assert zipped.status_code == 200
+
+
+def test_guest_link_refuses_traversal(tmp_share):
+    app = make_app(tmp_share)
+    client = app.test_client()
+    resp = client.post("/api/guest-links", json={"path": "../etc/passwd", "minutes": 10})
+    assert resp.status_code == 404
