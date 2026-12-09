@@ -601,15 +601,15 @@ HTML_TEMPLATE = """
                 <span>localShare</span>
             </span>
             <span class="header-actions">
-                <span class="status">Online</span>
+                <span class="status">{{ t("Online") }}</span>
                 {% if password_enabled %}
                 <form method="post" action="{{ url_for('logout') }}" class="signout-form">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <button type="submit" class="btn btn-secondary">Sign out</button>
                 </form>
                 {% endif %}
-                <button type="button" id="tvToggle" class="btn btn-secondary" aria-pressed="false" aria-label="Turn on television mode">TV mode</button>
-                <button type="button" id="themeToggle" class="btn-icon" aria-pressed="false" aria-label="Switch to dark mode">
+                <button type="button" id="tvToggle" class="btn btn-secondary" aria-pressed="false" aria-label="{{ t('Turn on television mode') }}">{{ t("TV mode") }}</button>
+                <button type="button" id="themeToggle" class="btn-icon" aria-pressed="false" aria-label="{{ t('Switch to dark mode') }}">
                     <svg id="iconSun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="4"></circle>
                         <line x1="12" y1="2" x2="12" y2="5"></line>
@@ -632,27 +632,26 @@ HTML_TEMPLATE = """
     <main id="main" tabindex="-1">
         <div class="container">
             <h1>{{ title }}</h1>
-            <p class="page-subtitle">Share files with anyone on your local network.</p>
+            <p class="page-subtitle">{{ t("Share files with anyone on your local network.") }}</p>
 
             {% if not device_name %}
             <section class="card" id="deviceCard" aria-labelledby="device-heading">
-                <h2 class="card-title" id="device-heading">Name this device</h2>
+                <h2 class="card-title" id="device-heading">{{ t("Name this device") }}</h2>
                 <p class="page-subtitle" style="margin-bottom: 1rem;">
-                    Give this device a name so the share can show who is connected and so a video
-                    resumes where you left it on this device.
+                    {{ t("Give this device a name so the share can show who is connected and so a video resumes where you left it on this device.") }}
                 </p>
                 <form id="deviceForm" class="upload-row">
-                    <label for="deviceName" class="sr-only">Device name</label>
+                    <label for="deviceName" class="sr-only">{{ t("Device name") }}</label>
                     <input type="text" id="deviceName" name="name" maxlength="40"
-                           placeholder="Ahmed's phone" autocomplete="off" required>
-                    <button type="submit" class="btn btn-primary">Save name</button>
+                           placeholder="{{ t("Ahmed's phone") }}" autocomplete="off" required>
+                    <button type="submit" class="btn btn-primary">{{ t("Save name") }}</button>
                 </form>
             </section>
             {% endif %}
 
             {% if watching %}
             <section class="card" id="continueCard" aria-labelledby="continue-heading">
-                <h2 class="card-title" id="continue-heading">Continue watching</h2>
+                <h2 class="card-title" id="continue-heading">{{ t("Continue watching") }}</h2>
                 <ul class="file-list">
                     {% for item in watching %}
                     <li class="file-item">
@@ -671,32 +670,32 @@ HTML_TEMPLATE = """
 
             {% if allow_upload %}
             <section class="card" id="uploadCard" aria-labelledby="upload-heading">
-                <h2 class="card-title" id="upload-heading">Upload File</h2>
+                <h2 class="card-title" id="upload-heading">{{ t("Upload File") }}</h2>
                 <form method="post" enctype="multipart/form-data" id="uploadForm" action="{{ url_for('index', path=current_path) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label for="filetoupload">Choose files to upload</label>
+                    <label for="filetoupload">{{ t("Choose files to upload") }}</label>
                     <div class="upload-row">
                         <input type="file" name="filetoupload" id="filetoupload" multiple required>
-                        <button type="submit" class="btn btn-primary">Upload</button>
+                        <button type="submit" class="btn btn-primary">{{ t("Upload") }}</button>
                     </div>
                 </form>
-                <p class="drop-hint">You can also drag and drop files here.</p>
-                <progress id="uploadProgress" max="100" value="0" aria-label="Upload progress" hidden></progress>
+                <p class="drop-hint">{{ t("You can also drag and drop files here.") }}</p>
+                <progress id="uploadProgress" max="100" value="0" aria-label="{{ t('Upload progress') }}" hidden></progress>
                 <p class="upload-status" id="uploadStatus" hidden></p>
             </section>
             {% endif %}
 
             <section class="card" aria-labelledby="files-heading">
                 <div class="card-title">
-                    <h2 id="files-heading">Shared Files</h2>
-                    <span class="file-count" id="file-count">{{ files|length }} file{% if files|length != 1 %}s{% endif %}</span>
-                    <a class="btn btn-secondary" id="downloadZip" href="{{ url_for('download_folder_zip', folder=current_path) }}">Download all as zip</a>
-                    <button type="button" id="toggleView" class="btn btn-secondary" aria-pressed="false" aria-controls="file-list">List view</button>
+                    <h2 id="files-heading">{{ t("Shared Files") }}</h2>
+                    <span class="file-count" id="file-count">{{ file_count_label }}</span>
+                    <a class="btn btn-secondary" id="downloadZip" href="{{ url_for('download_folder_zip', folder=current_path) }}">{{ t("Download all as zip") }}</a>
+                    <button type="button" id="toggleView" class="btn btn-secondary" aria-pressed="false" aria-controls="file-list">{{ t("List view") }}</button>
                 </div>
                 <div class="search-wrap">
-                    <label for="fileSearch" class="sr-only">Search files</label>
-                    <input type="search" id="fileSearch" placeholder="Search files..." autocomplete="off">
-                    <button type="button" id="searchClear" class="search-clear" aria-label="Clear search" hidden>&#215;</button>
+                    <label for="fileSearch" class="sr-only">{{ t("Search files") }}</label>
+                    <input type="search" id="fileSearch" placeholder="{{ t('Search files...') }}" autocomplete="off">
+                    <button type="button" id="searchClear" class="search-clear" aria-label="{{ t('Clear search') }}" hidden>&#215;</button>
                 </div>
                 <p class="sr-only" id="searchStatus" role="status" aria-live="polite"></p>
                 <p class="sr-only" id="actionStatus" role="status" aria-live="polite"></p>
@@ -704,7 +703,7 @@ HTML_TEMPLATE = """
                     <label for="guestUrl">Guest link</label>
                     <input type="text" id="guestUrl" readonly>
                 </div>
-                <nav class="breadcrumbs" aria-label="Folder path">
+                <nav class="breadcrumbs" aria-label="{{ t('Folder path') }}">
                     <ol>
                         {% for crumb in crumbs %}
                         <li>
@@ -727,7 +726,7 @@ HTML_TEMPLATE = """
     </main>
 
     <footer class="app-footer">
-        Files are shared only within your local network.
+        {{ t("Files are shared only within your local network.") }}
     </footer>
 
     <div id="previewModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="previewTitle" aria-keyshortcuts="Escape" hidden>
@@ -735,7 +734,7 @@ HTML_TEMPLATE = """
         <div class="modal-dialog">
             <div class="modal-header">
                 <h2 class="modal-title" id="previewTitle"></h2>
-                <button type="button" id="previewClose" class="modal-close" aria-label="Close preview">&#215;</button>
+                <button type="button" id="previewClose" class="modal-close" aria-label="{{ t('Close preview') }}">&#215;</button>
             </div>
             <div class="modal-content" id="previewContent"></div>
             <div class="modal-footer">
@@ -1330,11 +1329,11 @@ LOGIN_TEMPLATE = """
         <p class="hint">This share is protected. Enter the password shown in the localShare window.</p>
         <form method="post" action="{{ url_for('login') }}">
             <input type="hidden" name="next" value="{{ next_url }}">
-            <label for="password">Password</label>
+            <label for="password">{{ t("Password") }}</label>
             <input type="password" id="password" name="password" autocomplete="current-password"
                    required autofocus aria-describedby="login-error">
             <p class="error" id="login-error" role="alert">{{ error }}</p>
-            <button type="submit">Sign in</button>
+            <button type="submit">{{ t("Sign in") }}</button>
         </form>
     </main>
 </body>
@@ -1432,7 +1431,7 @@ PLAYER_TEMPLATE = """
 <body data-key="{{ media_key }}" data-device-sync="{{ '1' if media_sync else '0' }}">
     <header>
         <h1>{{ name }}</h1>
-        <a class="btn" href="{{ index_url }}">Back to files</a>
+        <a class="btn" href="{{ index_url }}">{{ t("Back to files") }}</a>
     </header>
     <main>
         <p class="status" id="playerStatus" role="status" aria-live="polite"></p>
@@ -1444,12 +1443,12 @@ PLAYER_TEMPLATE = """
             {% endif %}
         </video>
         <div class="notice" id="unsupportedNotice" hidden>
-            <h2>This browser cannot play this file</h2>
+            <h2>{{ t("This browser cannot play this file") }}</h2>
             <p id="unsupportedDetail"></p>
         </div>
         <div class="actions">
-            <a class="btn" href="{{ media_url }}" download>Download the file instead</a>
-            <a class="btn" href="{{ media_url }}" target="_blank" rel="noopener">Open the raw file</a>
+            <a class="btn" href="{{ media_url }}" download>{{ t("Download the file instead") }}</a>
+            <a class="btn" href="{{ media_url }}" target="_blank" rel="noopener">{{ t("Open the raw file") }}</a>
         </div>
     </main>
     <script nonce="{{ csp_nonce }}">

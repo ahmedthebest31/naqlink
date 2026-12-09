@@ -62,6 +62,7 @@ from storage import (
 )
 from subtitles import find_sidecar, load_track
 from watch_state import WatchStore
+from web_strings import file_count, translate
 from web_template import (
     GUEST_TEMPLATE,
     HTML_TEMPLATE,
@@ -264,6 +265,13 @@ def create_app(
 
     app = Flask(__name__)
     app.secret_key = os.urandom(32)
+
+    # Page text in the language the share was set to. A missing entry falls back
+    # to English instead of showing a raw key.
+    def page_text(text: str) -> str:
+        return translate(text, settings.language)
+
+    app.jinja_env.globals["t"] = page_text
     app.config.update(
         SHARE_PATH=os.path.abspath(settings.share_path),
         PASSWORD_HASH=settings.password_hash
@@ -596,7 +604,7 @@ def create_app(
                         f"[Auth] Locked out {ip} for {retry_after}s after repeated failed logins."
                     )
                 log(f"[Auth] Failed login attempt from {ip}.")
-                error = "Wrong password. Try again."
+                error = translate("Wrong password. Try again.", app.config["LANGUAGE"])
                 status = 401
 
         html = render_template_string(
@@ -694,6 +702,7 @@ def create_app(
             rows=rows,
             watching=watching,
             files=entries,
+            file_count_label=file_count(len(entries), settings.language),
             current_path=current,
             crumbs=breadcrumbs(current),
             parent_path=current.rsplit("/", 1)[0] if "/" in current else "",
