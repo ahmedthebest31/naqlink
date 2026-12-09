@@ -36,6 +36,24 @@ Grab the latest release from the [Releases page](https://github.com/ahmedthebest
 - 🍎 **macOS** (`localShare-mac-x64.zip`) — self-contained portable executable.
 - ✅ **checksums-*.txt** — SHA256 checksums for verifying every asset.
 
+## 🐧 Linux Requirements
+
+The Linux build is produced on Ubuntu 22.04, so it runs on any distribution with **glibc 2.35 or newer** (Ubuntu 22.04+, Debian 12+, Fedora 36+, and their derivatives).
+
+Qt needs a few system libraries that are not installed on a minimal desktop or server image. On Debian/Ubuntu:
+
+```bash
+sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+```
+
+On Fedora/RHEL:
+
+```bash
+sudo dnf install -y mesa-libGL libxkbcommon dbus-libs xcb-util-cursor
+```
+
+Without `libxcb-cursor0` (Qt 6.5+) the window never appears and Qt prints `Could not load the Qt platform plugin "xcb"`.
+
 ## 🚀 How to Use
 
 1. Run the application.
@@ -49,8 +67,7 @@ Grab the latest release from the [Releases page](https://github.com/ahmedthebest
 Built with:
 
 - 🐍 **Python 3.14**
-- 🧩 **PySide6** — modern desktop GUI
-- 🏭 **Flask** — web server backend
+- 🧩 **PySide6** — modern desktop GUI- 🏭 **Flask** — web server backend
 - 📦 **uv** — fast, reliable dependency management
 - 📦 **PyInstaller** — standalone executables
 - 🪟 **Inno Setup** — Windows installer
