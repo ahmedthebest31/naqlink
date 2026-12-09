@@ -143,6 +143,7 @@ class ServerSettings:
     share_path: str = ""
     bind_address: str = "0.0.0.0"
     password: str | None = None
+    password_hash: str | None = None
     allow_upload: bool = False
     rename_upload: bool = False
     max_upload_size_mb: int = 1024
@@ -231,7 +232,8 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     app.secret_key = os.urandom(32)
     app.config.update(
         SHARE_PATH=os.path.abspath(settings.share_path),
-        PASSWORD_HASH=hash_password(settings.password) if settings.password else None,
+        PASSWORD_HASH=settings.password_hash
+        or (hash_password(settings.password) if settings.password else None),
         ALLOW_UPLOAD=settings.allow_upload,
         RENAME_UPLOAD=settings.rename_upload,
         SHOW_HIDDEN=settings.show_hidden,
