@@ -17,6 +17,11 @@ dependencies = [
     "requests>=2.32.5",
 ]
 
+[project.optional-dependencies]
+# Publishing a stable <name>.local address needs a responder. The app runs
+# without it and says so in the window; the release build includes it.
+mdns = ["zeroconf>=0.132"]
+
 [project.scripts]
 localshare = "main:main"
 
@@ -40,6 +45,7 @@ exclude-newer = "7 days"
 [dependency-groups]
 dev = [
     "pyinstaller",
+    "zeroconf>=0.132",
     "pytest>=9.1.1",
     "ruff>=0.8.0",
 ]

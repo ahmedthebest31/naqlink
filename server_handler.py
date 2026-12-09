@@ -153,6 +153,7 @@ class ServerSettings:
     state_dir: str | None = None
     media_sync: bool = True
     idle_timeout_minutes: float = 30
+    use_mdns: bool = True
     language: str = "en"
 
 
@@ -1156,6 +1157,8 @@ class ServerThread(threading.Thread):
         self.error_message: str | None = None
         self.idle_check_seconds = 5.0
         self._idle_watcher: threading.Thread | None = None
+        self.mdns = None
+        self.mdns_url: str | None = None
 
     def run(self):
         try:
@@ -1226,6 +1229,7 @@ class ServerThread(threading.Thread):
             self.started_event.set()
             self.signals.server_started.emit(ip, self.port)
             self._start_idle_watch()
+            self._start_mdns(ip)
             self.server.join()
 
         except OSError as e:
@@ -1236,6 +1240,35 @@ class ServerThread(threading.Thread):
             self.signals.log_message.emit(f"[Error] {e}")
         finally:
             self.signals.server_stopped.emit()
+
+    def _start_mdns(self, address: str) -> None:
+        """Publish a stable .local name in the background, when available."""
+        if not self.settings.use_mdns:
+            return
+        threading.Thread(target=self._publish_mdns, args=(address,), daemon=True).start()
+
+    def _publish_mdns(self, address: str) -> None:
+        from mdns import MdnsAdvertiser, service_hostname, zeroconf_available
+
+        if not zeroconf_available():
+            self.signals.log_message.emit(
+                "[Info] The .local name is not available in this build. Devices can use the IP address."
+            )
+            return
+        data_dir = self.settings.state_dir or tempfile.gettempdir()
+        try:
+            hostname = service_hostname(data_dir)
+            self.mdns = MdnsAdvertiser(hostname, self.port, address, secure=self.settings.use_tls)
+            self.mdns_url = self.mdns.start()
+        except Exception as error:
+            self.signals.log_message.emit(f"[Info] Could not publish the .local name: {error}")
+            return
+        if self.mdns_url:
+            self.signals.log_message.emit(f"[Info] Also reachable at {self.mdns_url}")
+        else:
+            self.signals.log_message.emit(
+                "[Info] The .local name could not be published. Devices can use the IP address."
+            )
 
     def _start_idle_watch(self) -> None:
         """Stop the server when nobody has asked for anything for a while."""
@@ -1283,6 +1316,9 @@ class ServerThread(threading.Thread):
         bound until server_close(), so a second start on the same port failed
         with 'address already in use' until this was fixed.
         """
+        if self.mdns is not None:
+            self.mdns.stop()
+            self.mdns = None
         server = self.server
         if server is None:
             return

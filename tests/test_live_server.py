@@ -30,7 +30,12 @@ class LiveServer:
 def live(tmp_path):
     port = free_port()
     thread = ServerThread(
-        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
     )
     thread.start()
     assert thread.started_event.wait(timeout=10), "server did not start"
@@ -70,20 +75,33 @@ def test_range_request_is_supported(live, tmp_path):
 def test_stopping_the_server_closes_the_port(live):
     live.stop()
     time.sleep(0.2)
-    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", live.port), timeout=1):
+    with (
+        pytest.raises(OSError),
+        socket.create_connection(("127.0.0.1", live.port), timeout=1),
+    ):
         pass
 
 
 def test_a_second_start_reports_the_busy_port(tmp_path):
     port = free_port()
     first = ServerThread(
-        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
     )
     first.start()
     assert first.started_event.wait(timeout=10)
 
     second = ServerThread(
-        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
     )
     messages = []
     second.signals.log_message.connect(messages.append)
@@ -100,7 +118,12 @@ def test_a_second_start_reports_the_busy_port(tmp_path):
 def test_activity_is_tracked(tmp_path):
     port = free_port()
     thread = ServerThread(
-        ServerSettings(port=port, share_path=str(tmp_path), bind_address="127.0.0.1")
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
     )
     thread.start()
     assert thread.started_event.wait(timeout=10)
@@ -122,6 +145,7 @@ def test_server_stops_itself_when_idle(tmp_path):
             share_path=str(tmp_path),
             bind_address="127.0.0.1",
             idle_timeout_minutes=0.01,  # six tenths of a second
+            use_mdns=False,
         )
     )
     thread.idle_check_seconds = 0.2
@@ -129,7 +153,10 @@ def test_server_stops_itself_when_idle(tmp_path):
     assert thread.started_event.wait(timeout=10)
     thread.join(timeout=10)
     assert not thread.is_alive()
-    with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
+    with (
+        pytest.raises(OSError),
+        socket.create_connection(("127.0.0.1", port), timeout=1),
+    ):
         pass
 
 
@@ -137,7 +164,11 @@ def test_idle_watch_can_be_switched_off(tmp_path):
     port = free_port()
     thread = ServerThread(
         ServerSettings(
-            port=port, share_path=str(tmp_path), bind_address="127.0.0.1", idle_timeout_minutes=0
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            idle_timeout_minutes=0,
+            use_mdns=False,
         )
     )
     thread.start()
@@ -145,6 +176,45 @@ def test_idle_watch_can_be_switched_off(tmp_path):
     try:
         assert thread._idle_watcher is None
         assert requests.get(f"http://127.0.0.1:{port}/", timeout=5).status_code == 200
+    finally:
+        thread.stop()
+        thread.join(timeout=5)
+
+
+def test_mdns_absence_is_reported_not_fatal(tmp_path, monkeypatch):
+    monkeypatch.setattr("mdns.zeroconf_available", lambda: False)
+    port = free_port()
+    messages = []
+    thread = ServerThread(
+        ServerSettings(
+            port=port, share_path=str(tmp_path), bind_address="127.0.0.1", use_mdns=True
+        )
+    )
+    thread.signals.log_message.connect(messages.append)
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    try:
+        assert thread.mdns is None
+        assert requests.get(f"http://127.0.0.1:{port}/", timeout=5).status_code == 200
+    finally:
+        thread.stop()
+        thread.join(timeout=5)
+
+
+def test_mdns_can_be_switched_off(tmp_path):
+    port = free_port()
+    thread = ServerThread(
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
+    )
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    try:
+        assert thread.mdns is None
     finally:
         thread.stop()
         thread.join(timeout=5)
