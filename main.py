@@ -10,6 +10,7 @@ import io
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 import qrcode
@@ -173,6 +174,28 @@ def apply_layout_direction(app: QApplication, language: str) -> None:
     )
     if layout != wanted:
         app.setLayoutDirection(wanted)
+
+
+# --- 2b. Activity log on disk ---
+LOG_FILE = DATA_DIR / "activity.log"
+LOG_LIMIT_BYTES = 512 * 1024
+
+
+def write_log_line(text: str, path: Path | None = None) -> None:
+    """Append one line to the activity log, rotating it when it grows.
+
+    The window shows the log while it is open; the file is what is left when a
+    problem has to be reported after the program was closed.
+    """
+    target = Path(path) if path is not None else LOG_FILE
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() and target.stat().st_size > LOG_LIMIT_BYTES:
+            target.replace(target.with_suffix(target.suffix + ".1"))
+        with open(target, "a", encoding="utf-8") as handle:
+            handle.write(time.strftime("%Y-%m-%d %H:%M:%S  ") + str(text) + "\n")
+    except OSError:
+        return
 
 
 # --- 3. About dialog ---
@@ -728,6 +751,7 @@ class LocalShareApp(QMainWindow):
             text = tr(message)
         self.log_display.appendPlainText(text)
         self.status_label.setAccessibleDescription(text)
+        write_log_line(text)
 
     def copy_url(self):
         if self.url_edit.text():

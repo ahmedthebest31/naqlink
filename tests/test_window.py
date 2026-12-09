@@ -179,3 +179,22 @@ def _free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+def test_the_activity_log_is_written_to_a_file(tmp_path):
+    target = tmp_path / "activity.log"
+    main.write_log_line("[Access] 192.168.1.20 GET /", target)
+    main.write_log_line("[Error] something", target)
+    lines = target.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert "[Access] 192.168.1.20 GET /" in lines[0]
+    assert lines[0][:4].isdigit()
+
+
+def test_the_log_rotates_instead_of_growing_forever(tmp_path, monkeypatch):
+    target = tmp_path / "activity.log"
+    monkeypatch.setattr(main, "LOG_LIMIT_BYTES", 40)
+    main.write_log_line("[Info] a long enough line to pass the limit", target)
+    main.write_log_line("[Info] second", target)
+    assert target.exists()
+    assert (tmp_path / "activity.log.1").exists()

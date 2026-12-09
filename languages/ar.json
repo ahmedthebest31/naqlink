@@ -150,5 +150,7 @@
     "msg_update_launch_failed": "تعذّر بدء تشغيل المثبّت.",
     "msg_updates_windows_only": "التحديث التلقائي متاح على ويندوز فقط. نزّل أحدث إصدار من صفحة الإصدارات.",
     "button_retry": "حاول مرة أخرى",
-    "button_open_release_page": "فتح صفحة الإصدارات"
+    "button_open_release_page": "فتح صفحة الإصدارات",
+    "dialog_title_port_busy": "المنفذ مستخدم",
+    "msg_port_busy_offer": "المنفذ {0} مستخدم بالفعل على هذا الحاسوب. هل تريد استخدام المنفذ {1} بدلًا منه؟"
 }
