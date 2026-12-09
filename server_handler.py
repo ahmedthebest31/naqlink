@@ -9,6 +9,7 @@ import secrets
 import socket
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
@@ -55,7 +56,7 @@ from storage import (
     sanitize_filename,
     temp_dir,
 )
-from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
+from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE, ROW_TEMPLATE
 
 SESSION_HOURS = 12
 SERVER_NAME = "localShare"
@@ -323,6 +324,16 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             raise
         return reserved.name
 
+    def render_rows(entries) -> list[str]:
+        return [
+            render_template_string(
+                ROW_TEMPLATE,
+                file=entry,
+                allow_delete=app.config["ALLOW_DELETE"],
+            )
+            for entry in entries
+        ]
+
     def new_nonce() -> str:
         nonce = secrets.token_urlsafe(16)
         g.csp_nonce = nonce
@@ -452,8 +463,10 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             log(f"[Error] Could not list files: {e}")
             entries = []
 
+        rows = render_rows(entries)
         html = render_template_string(
             HTML_TEMPLATE,
+            rows=rows,
             files=entries,
             current_path=current,
             crumbs=breadcrumbs(current),
@@ -534,6 +547,149 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             abort(500)
         log(f"[Files] Renamed '{relative}' to '{target.name}' for {client_ip()}")
         return {"ok": True, "name": target.name}
+
+    uploads: dict[str, dict] = {}
+    uploads_lock = threading.Lock()
+    chunk_size = 4 * 1024 * 1024
+    upload_ttl = 2 * 3600
+
+    def prune_uploads() -> None:
+        now = time.time()
+        with uploads_lock:
+            stale = [key for key, item in uploads.items() if now - item["created"] > upload_ttl]
+            for key in stale:
+                session = uploads.pop(key)
+                Path(session["path"]).unlink(missing_ok=True)
+
+    def upload_session(upload_id: str) -> dict:
+        with uploads_lock:
+            session = uploads.get(upload_id)
+        if not session:
+            abort(404, "Unknown upload")
+        return session
+
+    def upload_guards() -> None:
+        if not app.config["ALLOW_UPLOAD"]:
+            abort(403)
+        if not csrf_ok():
+            abort(400, "Bad CSRF token")
+
+    @app.post("/api/upload/init")
+    @login_required
+    def api_upload_init():
+        upload_guards()
+        payload = json_payload()
+        name = sanitize_filename(payload.get("name", ""))
+        if not name:
+            abort(400, "Unusable file name")
+        try:
+            size = int(payload.get("size") or 0)
+        except (TypeError, ValueError):
+            abort(400, "Bad size")
+        if size <= 0:
+            abort(400, "Empty file")
+        limit = app.config.get("MAX_CONTENT_LENGTH") or 0
+        if limit and size > limit:
+            log(f"[Upload] Refused '{name}': larger than the {limit // (1024 * 1024)} MB limit.")
+            abort(413)
+        try:
+            target_dir = resolve_within(app.config["SHARE_PATH"], payload.get("folder", ""))
+        except UnsafePath:
+            abort(404)
+        if not target_dir.is_dir():
+            abort(404)
+        if free_space(app.config["SHARE_PATH"]) < size:
+            log(f"[Upload] Refused '{name}': not enough free disk space.")
+            abort(507)
+
+        prune_uploads()
+        upload_id = secrets.token_urlsafe(18)
+        parts = temp_dir(app.config["SHARE_PATH"]) / "uploads"
+        parts.mkdir(exist_ok=True)
+        part_path = parts / f"{upload_id}.part"
+        part_path.touch()
+        with uploads_lock:
+            uploads[upload_id] = {
+                "name": name,
+                "size": size,
+                "folder": payload.get("folder", ""),
+                "target": str(target_dir),
+                "path": str(part_path),
+                "received": 0,
+                "created": time.time(),
+                "client": client_ip(),
+            }
+        log(f"[Upload] Started '{name}' ({size} bytes) from {get_device_name()}")
+        return {"upload_id": upload_id, "chunk_size": chunk_size, "received": 0}
+
+    @app.post("/api/upload/chunk")
+    @login_required
+    def api_upload_chunk():
+        upload_guards()
+        session = upload_session(request.args.get("upload_id", ""))
+        try:
+            offset = int(request.args.get("offset", "0"))
+        except ValueError:
+            abort(400, "Bad offset")
+        if offset != session["received"]:
+            return {"received": session["received"], "retry": True}, 409
+        block = request.stream.read(chunk_size + 1)
+        if len(block) > chunk_size:
+            abort(413)
+        if session["received"] + len(block) > session["size"]:
+            abort(413)
+        with open(session["path"], "ab") as handle:
+            handle.write(block)
+        session["received"] += len(block)
+        return {"received": session["received"], "complete": session["received"] == session["size"]}
+
+    @app.post("/api/upload/complete")
+    @login_required
+    def api_upload_complete():
+        upload_guards()
+        payload = json_payload()
+        upload_id = payload.get("upload_id", "")
+        session = upload_session(upload_id)
+        if session["received"] != session["size"]:
+            return {"received": session["received"], "retry": True}, 409
+
+        name = session["name"]
+        device = get_device_name()
+        if app.config["RENAME_UPLOAD"] and device != client_ip():
+            stem, extension = os.path.splitext(name)
+            name = f"{stem} (from {device}){extension}"
+        try:
+            reserved = reserve_path(session["target"], name)
+            os.replace(session["path"], reserved)
+        except OSError as error:
+            log(f"[Error] Could not finish the upload: {error}")
+            abort(507, "Could not write the file")
+        finally:
+            with uploads_lock:
+                uploads.pop(upload_id, None)
+        log(f"[Upload] Success: '{reserved.name}' from {device}")
+        return {"ok": True, "name": reserved.name}
+
+    @app.post("/api/upload/abort")
+    @login_required
+    def api_upload_abort():
+        upload_guards()
+        upload_id = json_payload().get("upload_id", "")
+        with uploads_lock:
+            session = uploads.pop(upload_id, None)
+        if session:
+            Path(session["path"]).unlink(missing_ok=True)
+        return {"ok": True}
+
+    @app.get("/api/list")
+    @login_required
+    def api_list():
+        current = request.args.get("path", "")
+        try:
+            entries = list_directory(app.config['SHARE_PATH'], current, hidden_allowed())
+        except UnsafePath:
+            abort(404)
+        return {"rows": render_rows(entries), "count": len(entries)}
 
     @app.get("/zip/", defaults={"folder": ""})
     @app.get("/zip/<path:folder>")

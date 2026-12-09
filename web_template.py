@@ -548,7 +548,7 @@ HTML_TEMPLATE = """
         })();
     {% endraw %}</script>
 </head>
-<body>
+<body data-path="{{ current_path }}">
     <a class="skip-link" href="#main">Skip to content</a>
 
     <header class="app-header">
@@ -600,14 +600,14 @@ HTML_TEMPLATE = """
                 <h2 class="card-title" id="upload-heading">Upload File</h2>
                 <form method="post" enctype="multipart/form-data" id="uploadForm" action="{{ url_for('index', path=current_path) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <label for="filetoupload">Choose a file to upload</label>
+                    <label for="filetoupload">Choose files to upload</label>
                     <div class="upload-row">
-                        <input type="file" name="filetoupload" id="filetoupload" required>
+                        <input type="file" name="filetoupload" id="filetoupload" multiple required>
                         <button type="submit" class="btn btn-primary">Upload</button>
                     </div>
                 </form>
                 <p class="drop-hint">You can also drag and drop files here.</p>
-                <progress id="uploadProgress" max="100" value="0" hidden></progress>
+                <progress id="uploadProgress" max="100" value="0" aria-label="Upload progress" hidden></progress>
                 <p class="upload-status" id="uploadStatus" hidden></p>
             </section>
             {% endif %}
@@ -640,45 +640,8 @@ HTML_TEMPLATE = """
                     </ol>
                 </nav>
                 <ul id="file-list" class="file-list">
-                    {% for file in files %}
-                    <li class="file-item">
-                        {% if file.is_dir %}
-                        <a class="file-link is-folder" href="{{ url_for('index', path=file.relative) }}">
-                            <span class="icon {{ file.icon }}" aria-hidden="true"></span>
-                            <span class="file-name">{{ file.name }}</span>
-                            <span class="file-meta">{{ file.modified|human_time }}</span>
-                        </a>
-                        {% if allow_delete %}
-                        <div class="row-actions">
-                            <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
-                            </button>
-                            <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
-                            </button>
-                        </div>
-                        {% endif %}
-                        {% else %}
-                        <a class="file-link" href="{{ url_for('download_file', filename=file.relative) }}">
-                            <span class="icon {{ file.icon }}" aria-hidden="true"></span>
-                            <span class="file-name">{{ file.name }}</span>
-                            <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
-                        </a>
-                        {% if allow_delete %}
-                        <div class="row-actions">
-                            <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
-                            </button>
-                            <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
-                            </button>
-                        </div>
-                        {% endif %}
-                        {% endif %}
-                    </li>
-                    {% else %}
-                    <li class="empty">This folder is empty.</li>
-                    {% endfor %}
+                    {% for row in rows %}{{ row|safe }}{% endfor %}
+                    {% if not rows %}<li class="empty">This folder is empty.</li>{% endif %}
                     <li class="empty" id="noResults" hidden>No files match your search.</li>
                 </ul>
             </section>
@@ -858,6 +821,165 @@ HTML_TEMPLATE = """
                 var uploadCard = doc.getElementById('uploadCard');
                 var progress = doc.getElementById('uploadProgress');
                 var uploadStatus = doc.getElementById('uploadStatus');
+                var uploadForm = doc.getElementById('uploadForm');
+                var uploadInput = doc.getElementById('filetoupload');
+                var currentFolder = doc.body.getAttribute('data-path') || '';
+                var CHUNK_SIZE = 4 * 1024 * 1024;
+
+                function formatBytes(value) {
+                    if (value < 1024) { return value + ' B'; }
+                    var units = ['KB', 'MB', 'GB', 'TB'];
+                    var index = -1;
+                    do { value = value / 1024; index++; } while (value >= 1024 && index < units.length - 1);
+                    return (value >= 10 ? Math.round(value) : value.toFixed(1)) + ' ' + units[index];
+                }
+
+                function formatDuration(seconds) {
+                    if (!isFinite(seconds) || seconds < 0) { return 'a moment'; }
+                    if (seconds < 60) { return Math.max(1, Math.round(seconds)) + 's'; }
+                    var minutes = Math.floor(seconds / 60);
+                    var rest = Math.round(seconds % 60);
+                    if (minutes < 60) { return minutes + 'm ' + rest + 's'; }
+                    return Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
+                }
+
+                function sendRequest(method, url, body, headers, onProgress) {
+                    return new Promise(function (resolve, reject) {
+                        var xhr = new XMLHttpRequest();
+                        xhr.open(method, url, true);
+                        Object.keys(headers || {}).forEach(function (key) {
+                            xhr.setRequestHeader(key, headers[key]);
+                        });
+                        if (xhr.upload && onProgress) {
+                            xhr.upload.onprogress = function (event) { onProgress(event.loaded); };
+                        }
+                        xhr.onload = function () {
+                            var data = {};
+                            try { data = JSON.parse(xhr.responseText); } catch (error) { data = {}; }
+                            if (xhr.status >= 200 && xhr.status < 300) { resolve(data); }
+                            else { reject({ status: xhr.status, data: data }); }
+                        };
+                        xhr.onerror = function () { reject({ status: 0, data: {} }); };
+                        xhr.send(body);
+                    });
+                }
+
+                function uploadChunked(file, onProgress) {
+                    return sendRequest('POST', '/api/upload/init',
+                        JSON.stringify({ name: file.name, size: file.size, folder: currentFolder }),
+                        { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() }
+                    ).then(function (info) {
+                        var offset = info.received || 0;
+                        var size = info.chunk_size || CHUNK_SIZE;
+                        function sendNext() {
+                            if (offset >= file.size) { return info; }
+                            var end = Math.min(offset + size, file.size);
+                            var slice = file.slice(offset, end);
+                            var start = offset;
+                            return sendRequest(
+                                'POST',
+                                '/api/upload/chunk?upload_id=' + encodeURIComponent(info.upload_id) + '&offset=' + offset,
+                                slice,
+                                { 'Content-Type': 'application/octet-stream', 'X-CSRF-Token': csrfToken() },
+                                function (loaded) { onProgress(start + loaded); }
+                            ).then(function (result) {
+                                offset = result.received;
+                                return sendNext();
+                            });
+                        }
+                        return sendNext();
+                    }).then(function (info) {
+                        return sendRequest('POST', '/api/upload/complete',
+                            JSON.stringify({ upload_id: info.upload_id }),
+                            { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken() }
+                        );
+                    });
+                }
+
+                function uploadWhole(file, onProgress) {
+                    var data = new FormData();
+                    data.append('filetoupload', file);
+                    return sendRequest(
+                        'POST', '/?path=' + encodeURIComponent(currentFolder), data,
+                        { 'X-CSRF-Token': csrfToken() }, onProgress
+                    );
+                }
+
+                function refreshListing() {
+                    return fetch('/api/list?path=' + encodeURIComponent(currentFolder), { headers: { 'Accept': 'application/json' } })
+                        .then(function (response) { return response.json(); })
+                        .then(function (data) {
+                            if (!fileList) { return; }
+                            fileList.innerHTML = data.rows.join('') + '<li class="empty" id="noResults" hidden>No files match your search.</li>';
+                            if (!data.rows.length) {
+                                fileList.insertAdjacentHTML('afterbegin', '<li class="empty">This folder is empty.</li>');
+                            }
+                            var counter = doc.getElementById('file-count');
+                            if (counter) {
+                                counter.textContent = data.count + ' item' + (data.count === 1 ? '' : 's');
+                            }
+                        })
+                        .catch(function () {});
+                }
+
+                function uploadFiles(files) {
+                    var total = files.length;
+                    var totalBytes = 0;
+                    for (var index = 0; index < total; index++) { totalBytes += files[index].size; }
+                    var sentBytes = 0;
+                    var done = 0;
+                    var failed = [];
+                    var startedAt = Date.now();
+
+                    progress.hidden = false;
+                    progress.max = Math.max(totalBytes, 1);
+                    progress.value = 0;
+                    uploadStatus.hidden = false;
+                    announce('Uploading ' + total + ' file' + (total === 1 ? '' : 's') + '.');
+
+                    function report(extra) {
+                        var elapsed = (Date.now() - startedAt) / 1000;
+                        var speed = elapsed > 0 ? sentBytes / elapsed : 0;
+                        var remaining = speed > 0 ? (totalBytes - sentBytes) / speed : Infinity;
+                        uploadStatus.textContent = extra + ' ' + formatBytes(sentBytes) + ' of ' + formatBytes(totalBytes) +
+                            ' at ' + formatBytes(speed) + '/s, ' + formatDuration(remaining) + ' left.';
+                    }
+
+                    function finish() {
+                        var uploaded = total - failed.length;
+                        var message = uploaded + ' file' + (uploaded === 1 ? '' : 's') + ' uploaded';
+                        if (failed.length) { message += '. Failed: ' + failed.join(', '); }
+                        uploadStatus.textContent = message;
+                        progress.hidden = true;
+                        announce(message + '.');
+                        refreshListing();
+                    }
+
+                    function nextFile(index) {
+                        if (index >= total) { finish(); return; }
+                        var file = files[index];
+                        var base = sentBytes;
+                        var send = file.size > CHUNK_SIZE ? uploadChunked : uploadWhole;
+                        uploadStatus.textContent = 'Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name;
+                        send(file, function (loaded) {
+                            progress.value = Math.min(base + loaded, totalBytes);
+                            report('Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name + ',');
+                        }).then(function () {
+                            sentBytes = base + file.size;
+                            progress.value = sentBytes;
+                            done++;
+                            announce(file.name + ' uploaded.');
+                            nextFile(index + 1);
+                        }).catch(function () {
+                            sentBytes = base + file.size;
+                            failed.push(file.name);
+                            nextFile(index + 1);
+                        });
+                    }
+
+                    nextFile(0);
+                }
+
                 if (uploadCard && progress && uploadStatus) {
                     ['dragenter', 'dragover'].forEach(function (evt) {
                         uploadCard.addEventListener(evt, function (e) {
@@ -880,43 +1002,15 @@ HTML_TEMPLATE = """
                         if (!files || !files.length) { return; }
                         uploadFiles(Array.prototype.slice.call(files));
                     });
-                }
-
-                function uploadFiles(files) {
-                    var done = 0;
-                    var failed = [];
-                    var total = files.length;
-                    progress.hidden = false;
-                    progress.max = total;
-                    progress.value = 0;
-                    uploadStatus.hidden = false;
-                    function finish() {
-                        var msg = (total - failed.length) + ' file' + ((total - failed.length) === 1 ? '' : 's') + ' uploaded';
-                        if (failed.length) {
-                            msg += ', ' + failed.length + ' failed: ' + failed.join(', ');
-                        }
-                        uploadStatus.textContent = msg;
-                        progress.hidden = true;
-                        setTimeout(function () { location.reload(); }, 800);
-                    }
-                    function next() {
-                        var index = done + failed.length;
-                        if (index >= total) { finish(); return; }
-                        var file = files[index];
-                        uploadStatus.textContent = 'Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name;
-                        var fd = new FormData();
-                        fd.append('filetoupload', file);
-                        fetch('/', { method: 'POST', body: fd }).then(function (resp) {
-                            progress.value = index + 1;
-                            if (resp.ok) { done++; } else { failed.push(file.name); }
-                            next();
-                        }).catch(function () {
-                            failed.push(file.name);
-                            progress.value = index + 1;
-                            next();
+                    if (uploadForm) {
+                        uploadForm.addEventListener('submit', function (event) {
+                            event.preventDefault();
+                            var files = uploadInput && uploadInput.files ? Array.prototype.slice.call(uploadInput.files) : [];
+                            if (!files.length) { announce('Choose a file first.'); return; }
+                            uploadFiles(files);
+                            uploadForm.reset();
                         });
                     }
-                    next();
                 }
 
                 var previewTypes = {
@@ -1063,7 +1157,7 @@ LOGIN_TEMPLATE = """
         .error:empty { display: none; }
     </style>
 </head>
-<body>
+<body data-path="{{ current_path }}">
     <main id="main">
         <h1>localShare</h1>
         <p class="hint">This share is protected. Enter the password shown in the localShare window.</p>
@@ -1078,4 +1172,35 @@ LOGIN_TEMPLATE = """
     </main>
 </body>
 </html>
+"""
+
+
+# One row of the listing. Rendered on the server for the first paint and again
+# by /api/list after an upload or a delete, so the markup exists in one place.
+ROW_TEMPLATE = """
+<li class="file-item">
+    {% if file.is_dir %}
+    <a class="file-link is-folder" href="{{ url_for('index', path=file.relative) }}">
+        <span class="icon {{ file.icon }}" aria-hidden="true"></span>
+        <span class="file-name">{{ file.name }}</span>
+        <span class="file-meta">{{ file.modified|human_time }}</span>
+    </a>
+    {% else %}
+    <a class="file-link" href="{{ url_for('download_file', filename=file.relative) }}">
+        <span class="icon {{ file.icon }}" aria-hidden="true"></span>
+        <span class="file-name">{{ file.name }}</span>
+        <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
+    </a>
+    {% endif %}
+    {% if allow_delete %}
+    <div class="row-actions">
+        <button type="button" class="btn-icon" data-action="rename" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Rename {{ file.name }}" title="Rename">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path></svg>
+        </button>
+        <button type="button" class="btn-icon" data-action="delete" data-path="{{ file.relative }}" data-name="{{ file.name }}" aria-label="Delete {{ file.name }}" title="Delete">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M6 6l1 14h10l1-14"></path></svg>
+        </button>
+    </div>
+    {% endif %}
+</li>
 """

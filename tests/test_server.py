@@ -482,3 +482,78 @@ def test_upload_over_the_cap_is_refused(tmp_share):
     data = {"filetoupload": (io.BytesIO(b"x" * (2 * 1024 * 1024)), "too.bin")}
     assert client.post("/", data=data, content_type="multipart/form-data").status_code == 413
     assert not os.path.exists(os.path.join(tmp_share, "too.bin"))
+
+
+def chunked_upload(client, name, payload, folder=""):
+    init = client.post(
+        "/api/upload/init", json={"name": name, "size": len(payload), "folder": folder}
+    )
+    assert init.status_code == 200, init.data
+    info = init.get_json()
+    offset = 0
+    while offset < len(payload):
+        block = payload[offset : offset + info["chunk_size"]]
+        resp = client.post(
+            f"/api/upload/chunk?upload_id={info['upload_id']}&offset={offset}",
+            data=block,
+            content_type="application/octet-stream",
+        )
+        assert resp.status_code == 200, resp.data
+        offset = resp.get_json()["received"]
+    done = client.post("/api/upload/complete", json={"upload_id": info["upload_id"]})
+    return done
+
+
+def test_chunked_upload_writes_the_file(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    payload = b"0123456789" * 1000
+    resp = chunked_upload(client, "\u0645\u0644\u0641.bin", payload)
+    assert resp.status_code == 200
+    assert resp.get_json()["name"] == "\u0645\u0644\u0641.bin"
+    with open(os.path.join(tmp_share, "\u0645\u0644\u0641.bin"), "rb") as f:
+        assert f.read() == payload
+
+
+def test_chunked_upload_reports_a_gap(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    init = client.post("/api/upload/init", json={"name": "a.bin", "size": 100})
+    upload_id = init.get_json()["upload_id"]
+    resp = client.post(
+        f"/api/upload/chunk?upload_id={upload_id}&offset=10",
+        data=b"x" * 10,
+        content_type="application/octet-stream",
+    )
+    assert resp.status_code == 409
+    assert resp.get_json()["received"] == 0
+
+
+def test_chunked_upload_refuses_an_oversized_file(tmp_share):
+    app = make_app(tmp_share, allow_upload=True, max_upload_size_mb=1)
+    client = app.test_client()
+    resp = client.post("/api/upload/init", json={"name": "big.bin", "size": 5 * 1024 * 1024})
+    assert resp.status_code == 413
+
+
+def test_chunked_upload_abort_removes_the_part_file(tmp_share):
+    app = make_app(tmp_share, allow_upload=True)
+    client = app.test_client()
+    init = client.post("/api/upload/init", json={"name": "a.bin", "size": 10})
+    upload_id = init.get_json()["upload_id"]
+    client.post("/api/upload/abort", json={"upload_id": upload_id})
+    parts = os.listdir(os.path.join(tmp_share, ".localshare-tmp", "uploads"))
+    assert parts == []
+
+
+def test_chunked_upload_needs_upload_enabled(tmp_share):
+    client = make_app(tmp_share).test_client()
+    assert client.post("/api/upload/init", json={"name": "a.bin", "size": 10}).status_code == 403
+
+
+def test_api_list_returns_rows(tmp_share):
+    with open(os.path.join(tmp_share, "row.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    data = make_app(tmp_share).test_client().get("/api/list").get_json()
+    assert data["count"] == 1
+    assert "row.txt" in data["rows"][0]
