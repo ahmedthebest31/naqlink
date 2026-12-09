@@ -616,6 +616,7 @@ HTML_TEMPLATE = """
                 <div class="card-title">
                     <h2 id="files-heading">Shared Files</h2>
                     <span class="file-count" id="file-count">{{ files|length }} file{% if files|length != 1 %}s{% endif %}</span>
+                    <a class="btn btn-secondary" id="downloadZip" href="{{ url_for('download_folder_zip', folder=current_path) }}">Download all as zip</a>
                     <button type="button" id="toggleView" class="btn btn-secondary" aria-pressed="false" aria-controls="file-list">List view</button>
                 </div>
                 <div class="search-wrap">

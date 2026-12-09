@@ -147,7 +147,12 @@ def is_within(root, candidate: Path) -> bool:
 
 
 def path_is_hidden(relative: str) -> bool:
-    return any(is_hidden_name(part) for part in safe_relative("", relative).split("/") if part)
+    """True when any segment starts with a dot, or the path is unsafe at all."""
+    try:
+        normalised = safe_relative("", relative)
+    except UnsafePath:
+        return True
+    return any(is_hidden_name(part) for part in normalised.split("/") if part)
 
 
 def list_directory(root, relative: str = "", show_hidden: bool = False) -> list[Entry]:

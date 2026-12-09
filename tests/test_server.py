@@ -403,3 +403,35 @@ def test_delete_buttons_appear_only_when_allowed(tmp_share):
         f.write("x")
     assert b'data-action="delete"' not in make_app(tmp_share).test_client().get("/").data
     assert b'data-action="delete"' in make_app(tmp_share, allow_delete=True).test_client().get("/").data
+
+
+def test_zip_download_contains_the_folder(tmp_share):
+    import io as _io
+    import zipfile
+
+    os.makedirs(os.path.join(tmp_share, "docs"))
+    with open(os.path.join(tmp_share, "docs", "a.txt"), "w", encoding="utf-8") as f:
+        f.write("alpha")
+    client = make_app(tmp_share).test_client()
+    resp = client.get("/zip/docs")
+    assert resp.status_code == 200
+    assert resp.headers["Content-Disposition"].startswith("attachment")
+    with zipfile.ZipFile(_io.BytesIO(resp.data)) as archive:
+        assert "docs/a.txt" in archive.namelist()
+
+
+def test_zip_of_the_root_works(tmp_share):
+    import io as _io
+    import zipfile
+
+    with open(os.path.join(tmp_share, "root.txt"), "w", encoding="utf-8") as f:
+        f.write("x")
+    resp = make_app(tmp_share).test_client().get("/zip/")
+    assert resp.status_code == 200
+    with zipfile.ZipFile(_io.BytesIO(resp.data)) as archive:
+        assert any(name.endswith("root.txt") for name in archive.namelist())
+
+
+def test_zip_refuses_traversal(tmp_share):
+    client = make_app(tmp_share).test_client()
+    assert client.get("/zip/..%2f..%2fetc").status_code == 404

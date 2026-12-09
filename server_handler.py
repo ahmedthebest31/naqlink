@@ -21,6 +21,7 @@ from flask import (
     redirect,
     render_template_string,
     request,
+    send_file,
     send_from_directory,
     session,
     url_for,
@@ -41,12 +42,15 @@ from security import (
 )
 from storage import (
     UnsafePath,
+    build_zip,
+    free_space,
     human_size,
     human_time,
     list_directory,
     path_is_hidden,
     remove_entry,
     rename_entry,
+    resolve_within,
     unique_filename,
 )
 from web_template import HTML_TEMPLATE, LOGIN_TEMPLATE
@@ -482,6 +486,44 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             abort(500)
         log(f"[Files] Renamed '{relative}' to '{target.name}' for {client_ip()}")
         return {"ok": True, "name": target.name}
+
+    @app.get("/zip/", defaults={"folder": ""})
+    @app.get("/zip/<path:folder>")
+    @login_required
+    def download_folder_zip(folder):
+        if not may_serve(folder):
+            abort(404)
+        share = app.config["SHARE_PATH"]
+        estimated = 0
+        try:
+            target = resolve_within(share, folder)
+            for path in target.rglob("*"):
+                if path.is_file():
+                    estimated += path.stat().st_size
+        except (UnsafePath, OSError):
+            abort(404)
+        if free_space(share) < estimated:
+            log("[Error] Not enough disk space to build that archive.")
+            abort(507, "Not enough free disk space to build the archive.")
+        try:
+            archive_path = build_zip(share, folder, hidden_allowed())
+        except UnsafePath:
+            abort(404)
+        except OSError as e:
+            log(f"[Error] Could not build the archive: {e}")
+            abort(500)
+
+        log(f"[Files] Sending an archive of '{folder or '/'}' to {client_ip()}")
+        download_name = (folder.rsplit("/", 1)[-1] if folder else "localShare") + ".zip"
+        response = send_file(
+            archive_path,
+            as_attachment=True,
+            download_name=download_name,
+            mimetype="application/zip",
+        )
+        response.headers["Content-Security-Policy"] = FILE_CSP
+        response.call_on_close(lambda: archive_path.unlink(missing_ok=True))
+        return response
 
     @app.errorhandler(413)
     def file_too_large(e):
