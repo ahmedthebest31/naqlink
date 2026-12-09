@@ -15,12 +15,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import (
     Flask,
     Response,
     abort,
     g,
+    jsonify,
     redirect,
     render_template_string,
     request,
@@ -126,7 +128,11 @@ class DeviceRegistry:
 
     def snapshot(self) -> list[dict]:
         with self._lock:
-            return sorted(self._devices.values(), key=lambda item: item.get("last_seen", 0), reverse=True)
+            return sorted(
+                self._devices.values(),
+                key=lambda item: item.get("last_seen", 0),
+                reverse=True,
+            )
 
 
 def clean_device_name(raw: str) -> str:
@@ -163,10 +169,32 @@ class ServerSettings:
 # viewer, plain text is inert with nosniff.
 INLINE_EXTENSIONS = frozenset(
     {
-        "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "ico",
-        "mp4", "webm", "ogv", "m4v", "mov",
-        "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus",
-        "pdf", "txt", "log", "csv", "md",
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "bmp",
+        "avif",
+        "ico",
+        "mp4",
+        "webm",
+        "ogv",
+        "m4v",
+        "mov",
+        "mp3",
+        "wav",
+        "ogg",
+        "oga",
+        "m4a",
+        "aac",
+        "flac",
+        "opus",
+        "pdf",
+        "txt",
+        "log",
+        "csv",
+        "md",
     }
 )
 
@@ -204,7 +232,9 @@ def describe_bind_error(error: OSError, host: str, port: int) -> str:
     import errno
 
     if error.errno == errno.EADDRINUSE:
-        return f"Port {port} is already in use by another program. Pick a different port."
+        return (
+            f"Port {port} is already in use by another program. Pick a different port."
+        )
     if error.errno == errno.EACCES:
         return f"Permission denied for port {port}. Ports below 1024 need administrator rights."
     if error.errno == errno.EADDRNOTAVAIL:
@@ -223,9 +253,12 @@ def check_bind_available(host: str, port: int) -> str | None:
     return None
 
 
-def create_app(settings: ServerSettings, log: Callable[[str], None] | None = None) -> Flask:
+def create_app(
+    settings: ServerSettings, log: Callable[[str], None] | None = None
+) -> Flask:
     """Build the Flask application described by settings."""
     if log is None:
+
         def log(message: str) -> None:
             return None
 
@@ -275,6 +308,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             if request.method in ("GET", "HEAD"):
                 return redirect(url_for("login", next=request.path))
             return Response("Login required", 401, mimetype="text/plain")
+
         return wrapped
 
     def csrf_ok() -> bool:
@@ -332,19 +366,21 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         if as_attachment is None:
             as_attachment = not is_inline_safe(download_name)
         response = send_from_directory(
-            app.config['SHARE_PATH'],
+            app.config["SHARE_PATH"],
             relative,
             as_attachment=as_attachment,
             download_name=download_name,
             conditional=True,
         )
-        response.headers['X-Content-Type-Options'] = 'nosniff'
+        response.headers["X-Content-Type-Options"] = "nosniff"
         if as_attachment:
-            response.headers['Content-Security-Policy'] = FILE_CSP
+            response.headers["Content-Security-Policy"] = FILE_CSP
         else:
             mime_type = (response.mimetype or "").lower()
             if mime_type.startswith("text/"):
-                response.headers['Content-Security-Policy'] = "sandbox; default-src 'none'"
+                response.headers["Content-Security-Policy"] = (
+                    "sandbox; default-src 'none'"
+                )
         return response
 
     def save_upload(stream, raw_name: str, target_dir, declared_size: int = 0) -> str:
@@ -359,11 +395,11 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             raise UnsafePath(raw_name)
 
         device = get_device_name()
-        if app.config['RENAME_UPLOAD'] and device != client_ip():
+        if app.config["RENAME_UPLOAD"] and device != client_ip():
             stem, extension = os.path.splitext(name)
             name = f"{stem} (from {device}){extension}"
 
-        share = app.config['SHARE_PATH']
+        share = app.config["SHARE_PATH"]
         limit = app.config.get("MAX_CONTENT_LENGTH") or 0
         if declared_size and limit and declared_size > limit:
             raise OverflowError("too large")
@@ -371,7 +407,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             raise OSError(errno.ENOSPC, "not enough space")
 
         reserved = reserve_path(target_dir, name)
-        temp_fd, temp_name = tempfile.mkstemp(dir=str(temp_dir(share)), prefix="upload-")
+        temp_fd, temp_name = tempfile.mkstemp(
+            dir=str(temp_dir(share)), prefix="upload-"
+        )
         temp_path = Path(temp_name)
         written = 0
         try:
@@ -395,14 +433,16 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             raise
         return reserved.name
 
-    state_path = Path(settings.state_dir or tempfile.gettempdir()) / "localshare-watch.json"
+    state_path = (
+        Path(settings.state_dir or tempfile.gettempdir()) / "localshare-watch.json"
+    )
     watch_store = WatchStore(state_path)
 
     def media_key(relative: str) -> str:
         """A stable identity for a media file: its path, size and modified time."""
         try:
             stats = resolve_within(app.config["SHARE_PATH"], relative).stat()
-        except (UnsafePath, OSError):
+        except UnsafePath, OSError:
             return relative
         return f"{relative}|{stats.st_size}|{int(stats.st_mtime)}"
 
@@ -467,7 +507,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             if request.path.startswith("/api/"):
                 return Response("Disconnected", 403, mimetype="text/plain")
             return Response(
-                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
                 "<title>Disconnected</title></head><body><h1>Disconnected</h1>"
                 "<p>This device was disconnected from the share. Reload the page to ask for access again.</p>"
                 "</body></html>",
@@ -485,6 +525,41 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             tls=app.config["USE_TLS"],
         )
 
+    # A manifest is what lets a phone or a television install the share as an
+    # app with its own icon instead of a browser tab.
+    manifest_icon = "data:image/svg+xml," + quote(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+        '<rect width="64" height="64" rx="14" fill="#2563eb"/>'
+        '<path d="M12 22a4 4 0 0 1 4-4h9l5 6h18a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4z" fill="#ffffff"/>'
+        "</svg>"
+    )
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        payload = {
+            "name": "localShare",
+            "short_name": "localShare",
+            "description": "Share files with anyone on your local network.",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "orientation": "any",
+            "background_color": "#121214",
+            "theme_color": "#2563eb",
+            "icons": [
+                {
+                    "src": manifest_icon,
+                    "sizes": "any",
+                    "type": "image/svg+xml",
+                    "purpose": "any",
+                }
+            ],
+        }
+        response = jsonify(payload)
+        response.headers["Content-Type"] = "application/manifest+json"
+        response.headers["Cache-Control"] = "public, max-age=3600"
+        return response
+
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if not password_required():
@@ -499,10 +574,14 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             waiting = throttle.locked_for(ip)
             if waiting > 0:
                 retry_after = int(waiting) + 1
-                log(f"[Auth] Refused a login from {ip}: locked out for {retry_after}s more.")
+                log(
+                    f"[Auth] Refused a login from {ip}: locked out for {retry_after}s more."
+                )
                 error = f"Too many failed attempts. Try again in {retry_after} seconds."
                 status = 429
-            elif verify_password(request.form.get("password", ""), app.config["PASSWORD_HASH"]):
+            elif verify_password(
+                request.form.get("password", ""), app.config["PASSWORD_HASH"]
+            ):
                 throttle.record_success(ip)
                 session.clear()
                 session["auth"] = True
@@ -513,7 +592,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
                 locked = throttle.record_failure(ip)
                 if locked:
                     retry_after = int(locked)
-                    log(f"[Auth] Locked out {ip} for {retry_after}s after repeated failed logins.")
+                    log(
+                        f"[Auth] Locked out {ip} for {retry_after}s after repeated failed logins."
+                    )
                 log(f"[Auth] Failed login attempt from {ip}.")
                 error = "Wrong password. Try again."
                 status = 401
@@ -539,33 +620,39 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         log(f"[Auth] {client_ip()} signed out.")
         return redirect(url_for("login"))
 
-    @app.route('/', methods=['GET', 'POST'])
+    @app.route("/", methods=["GET", "POST"])
     @login_required
     def index():
-        if request.method == 'GET':
+        if request.method == "GET":
             log(f"[Access] ({client_ip()}) - GET /")
 
-        if request.method == 'POST':
+        if request.method == "POST":
             if not csrf_ok():
-                log(f"[Security] Rejected a request from {client_ip()} with a bad CSRF token.")
+                log(
+                    f"[Security] Rejected a request from {client_ip()} with a bad CSRF token."
+                )
                 abort(400, "Bad CSRF token")
-            if not app.config['ALLOW_UPLOAD']:
+            if not app.config["ALLOW_UPLOAD"]:
                 log(f"[Upload] Rejected upload from {client_ip()} (disabled).")
                 abort(403)
 
             try:
-                target_dir = resolve_within(app.config['SHARE_PATH'], request.args.get("path", ""))
+                target_dir = resolve_within(
+                    app.config["SHARE_PATH"], request.args.get("path", "")
+                )
             except UnsafePath:
                 abort(404)
             if not target_dir.is_dir():
                 abort(404)
 
-            upload = request.files.get('filetoupload')
+            upload = request.files.get("filetoupload")
             if upload and upload.filename:
                 try:
                     saved_name = save_upload(upload.stream, upload.filename, target_dir)
                 except UnsafePath:
-                    log(f"[Upload] Rejected upload from {get_device_name()}: unusable file name.")
+                    log(
+                        f"[Upload] Rejected upload from {get_device_name()}: unusable file name."
+                    )
                     abort(400)
                 except OverflowError:
                     abort(413)
@@ -576,9 +663,13 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
         current = request.args.get("path", "")
         try:
-            entries = list_directory(app.config['SHARE_PATH'], current, hidden_allowed())
+            entries = list_directory(
+                app.config["SHARE_PATH"], current, hidden_allowed()
+            )
         except UnsafePath:
-            log(f"[Security] Blocked a listing request from {client_ip()} for '{current}'")
+            log(
+                f"[Security] Blocked a listing request from {client_ip()} for '{current}'"
+            )
             abort(404)
         except OSError as e:
             log(f"[Error] Could not list files: {e}")
@@ -609,25 +700,31 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             **page_context(),
         )
         response = Response(html, mimetype="text/html")
-        response.headers['Cache-Control'] = 'no-store'
-        response.headers['Pragma'] = 'no-cache'
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
         return response
 
-    @app.route('/files/<path:filename>')
+    @app.route("/files/<path:filename>")
     @login_required
     def download_file(filename):
-        share_path_real = os.path.realpath(app.config['SHARE_PATH'])
+        share_path_real = os.path.realpath(app.config["SHARE_PATH"])
         requested_path_real = os.path.realpath(os.path.join(share_path_real, filename))
 
-        if requested_path_real == share_path_real or not requested_path_real.startswith(share_path_real + os.sep):
-            log(f"[Security] Path traversal attempt blocked from {client_ip()} for '{filename}'")
+        if requested_path_real == share_path_real or not requested_path_real.startswith(
+            share_path_real + os.sep
+        ):
+            log(
+                f"[Security] Path traversal attempt blocked from {client_ip()} for '{filename}'"
+            )
             abort(404)
 
         if not os.path.isfile(requested_path_real):
             abort(404)
 
         if not may_serve(filename):
-            log(f"[Security] Blocked a request for a hidden path from {client_ip()}: '{filename}'")
+            log(
+                f"[Security] Blocked a request for a hidden path from {client_ip()}: '{filename}'"
+            )
             abort(404)
 
         log(f"[Access] ({client_ip()}) - GET /files/{filename}")
@@ -691,7 +788,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     def prune_guest_links() -> None:
         now = time.time()
         with guest_lock:
-            for code in [key for key, item in guest_links.items() if item["expires"] < now]:
+            for code in [
+                key for key, item in guest_links.items() if item["expires"] < now
+            ]:
                 guest_links.pop(code, None)
 
     def guest_entry(code: str) -> dict:
@@ -710,7 +809,11 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     def prune_uploads() -> None:
         now = time.time()
         with uploads_lock:
-            stale = [key for key, item in uploads.items() if now - item["created"] > upload_ttl]
+            stale = [
+                key
+                for key, item in uploads.items()
+                if now - item["created"] > upload_ttl
+            ]
             for key in stale:
                 session = uploads.pop(key)
                 Path(session["path"]).unlink(missing_ok=True)
@@ -738,16 +841,20 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             abort(400, "Unusable file name")
         try:
             size = int(payload.get("size") or 0)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             abort(400, "Bad size")
         if size <= 0:
             abort(400, "Empty file")
         limit = app.config.get("MAX_CONTENT_LENGTH") or 0
         if limit and size > limit:
-            log(f"[Upload] Refused '{name}': larger than the {limit // (1024 * 1024)} MB limit.")
+            log(
+                f"[Upload] Refused '{name}': larger than the {limit // (1024 * 1024)} MB limit."
+            )
             abort(413)
         try:
-            target_dir = resolve_within(app.config["SHARE_PATH"], payload.get("folder", ""))
+            target_dir = resolve_within(
+                app.config["SHARE_PATH"], payload.get("folder", "")
+            )
         except UnsafePath:
             abort(404)
         if not target_dir.is_dir():
@@ -795,7 +902,10 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         with open(session["path"], "ab") as handle:
             handle.write(block)
         session["received"] += len(block)
-        return {"received": session["received"], "complete": session["received"] == session["size"]}
+        return {
+            "received": session["received"],
+            "complete": session["received"] == session["size"],
+        }
 
     @app.post("/api/upload/complete")
     @login_required
@@ -890,7 +1000,10 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         key = request.args.get("key", "")
         device = request.args.get("device") or None
         entry = watch_store.get(key, device) if key else None
-        return {"position": (entry or {}).get("position", 0), "updated": (entry or {}).get("updated", 0)}
+        return {
+            "position": (entry or {}).get("position", 0),
+            "updated": (entry or {}).get("updated", 0),
+        }
 
     @app.post("/api/media/state")
     @login_required
@@ -972,7 +1085,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             abort(404)
         try:
             minutes = int(payload.get("minutes") or 60)
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             abort(400, "Bad expiry")
         minutes = max(1, min(minutes, guest_ttl_max // 60))
         prune_guest_links()
@@ -983,7 +1096,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
                 "expires": time.time() + minutes * 60,
                 "created": time.time(),
             }
-        log(f"[Share] Guest link for '{relative or '/'}' created, valid for {minutes} minutes.")
+        log(
+            f"[Share] Guest link for '{relative or '/'}' created, valid for {minutes} minutes."
+        )
         return {
             "code": code,
             "url": url_for("guest_page", code=code, _external=False),
@@ -1009,19 +1124,19 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         if is_dir:
             try:
                 entries = list_directory(app.config["SHARE_PATH"], entry["path"], False)
-            except (UnsafePath, OSError):
+            except UnsafePath, OSError:
                 entries = []
         rows = [
-            "<li><a href=\""
+            '<li><a href="'
             + url_for("guest_file", code=code, filename=item.relative)
-            + "\">"
+            + '">'
             + '<span class="file-name">'
             + escape(item.name)
-            + "</span><span class=\"file-meta\">"
+            + '</span><span class="file-meta">'
             + ("" if item.is_dir else human_size(item.size))
             + "</span></a></li>"
             if not item.is_dir
-            else "<li><span class=\"file-name\">" + escape(item.name) + "/</span></li>"
+            else '<li><span class="file-name">' + escape(item.name) + "/</span></li>"
             for item in entries
         ]
         html = render_template_string(
@@ -1029,9 +1144,13 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             name=os.path.basename(entry["path"]) or "localShare",
             is_dir=is_dir,
             rows=rows,
-            file_url=url_for("guest_file", code=code, filename=entry["path"]) if not is_dir else "",
+            file_url=url_for("guest_file", code=code, filename=entry["path"])
+            if not is_dir
+            else "",
             zip_url=url_for("guest_zip", code=code) if is_dir else "",
-            watch_url=url_for("guest_watch", code=code) if not is_dir and media_kind(entry["path"]) else "",
+            watch_url=url_for("guest_watch", code=code)
+            if not is_dir and media_kind(entry["path"])
+            else "",
             expires_at=time.strftime("%H:%M", time.localtime(entry["expires"])),
             csp_nonce=new_nonce(),
             lang=app.config["LANGUAGE"],
@@ -1090,7 +1209,9 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
     def api_list():
         current = request.args.get("path", "")
         try:
-            entries = list_directory(app.config['SHARE_PATH'], current, hidden_allowed())
+            entries = list_directory(
+                app.config["SHARE_PATH"], current, hidden_allowed()
+            )
         except UnsafePath:
             abort(404)
         return {"rows": render_rows(entries), "count": len(entries)}
@@ -1108,7 +1229,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             for path in target.rglob("*"):
                 if path.is_file():
                     estimated += path.stat().st_size
-        except (UnsafePath, OSError):
+        except UnsafePath, OSError:
             abort(404)
         if free_space(share) < estimated:
             log("[Error] Not enough disk space to build that archive.")
@@ -1239,7 +1360,9 @@ class ServerThread(threading.Thread):
             self.server.join()
 
         except OSError as e:
-            self.error_message = describe_bind_error(e, self.settings.bind_address, self.port)
+            self.error_message = describe_bind_error(
+                e, self.settings.bind_address, self.port
+            )
             self.signals.log_message.emit(f"[Error] {self.error_message}")
         except Exception as e:
             self.error_message = str(e)
@@ -1251,7 +1374,9 @@ class ServerThread(threading.Thread):
         """Publish a stable .local name in the background, when available."""
         if not self.settings.use_mdns:
             return
-        threading.Thread(target=self._publish_mdns, args=(address,), daemon=True).start()
+        threading.Thread(
+            target=self._publish_mdns, args=(address,), daemon=True
+        ).start()
 
     def _publish_mdns(self, address: str) -> None:
         from mdns import MdnsAdvertiser, service_hostname, zeroconf_available
@@ -1264,10 +1389,14 @@ class ServerThread(threading.Thread):
         data_dir = self.settings.state_dir or tempfile.gettempdir()
         try:
             hostname = service_hostname(data_dir)
-            self.mdns = MdnsAdvertiser(hostname, self.port, address, secure=self.settings.use_tls)
+            self.mdns = MdnsAdvertiser(
+                hostname, self.port, address, secure=self.settings.use_tls
+            )
             self.mdns_url = self.mdns.start()
         except Exception as error:
-            self.signals.log_message.emit(f"[Info] Could not publish the .local name: {error}")
+            self.signals.log_message.emit(
+                f"[Info] Could not publish the .local name: {error}"
+            )
             return
         if self.mdns_url:
             self.signals.log_message.emit(f"[Info] Also reachable at {self.mdns_url}")
@@ -1296,7 +1425,9 @@ class ServerThread(threading.Thread):
                     self.stop()
                     return
 
-        self._idle_watcher = threading.Thread(target=watch, name="localShareIdle", daemon=True)
+        self._idle_watcher = threading.Thread(
+            target=watch, name="localShareIdle", daemon=True
+        )
         self._idle_watcher.start()
 
     def _build_ssl_context(self, primary_ip):
@@ -1305,14 +1436,20 @@ class ServerThread(threading.Thread):
             return None
         from tls import ensure_certificate
 
-        cert_dir = self.settings.cert_dir or os.path.join(tempfile.gettempdir(), "localshare-certs")
+        cert_dir = self.settings.cert_dir or os.path.join(
+            tempfile.gettempdir(), "localshare-certs"
+        )
         hosts = [primary_ip, self.get_local_ip()]
         try:
             cert_path, key_path = ensure_certificate(cert_dir, hosts)
         except Exception as e:
-            self.signals.log_message.emit(f"[Error] Could not create a TLS certificate: {e}")
+            self.signals.log_message.emit(
+                f"[Error] Could not create a TLS certificate: {e}"
+            )
             return False
-        self.signals.log_message.emit(f"[Info] HTTPS enabled, certificate at {cert_path}")
+        self.signals.log_message.emit(
+            f"[Info] HTTPS enabled, certificate at {cert_path}"
+        )
         return (cert_path, key_path)
 
     def stop(self):

@@ -12,6 +12,8 @@ HTML_TEMPLATE = """
     <meta name="color-scheme" content="light dark">
     <meta name="description" content="Share files with anyone on your local network.">
     <meta name="csrf-token" content="{{ csrf_token }}">
+    <meta name="theme-color" content="#2563eb">
+    <link rel="manifest" href="{{ url_for('manifest') }}">
     <title>{{ title }}</title>
     <style nonce="{{ csp_nonce }}">{% raw %}
         :root, :root[data-theme="light"] {
@@ -539,6 +541,37 @@ HTML_TEMPLATE = """
             input[type="file"] { flex: 1; }
             .container { padding-inline: 2rem; }
         }
+        /* Television mode: a remote sends arrow keys and Enter, the viewer sits
+           far from the screen, and nothing can be read at phone size. The class
+           is added by the script below for wide coarse-pointer screens or when
+           the viewer asks for it. */
+        body.tv-mode {
+            font-size: 1.15rem;
+        }
+        body.tv-mode .file-link {
+            min-height: 64px;
+            padding: 14px 18px;
+            border-radius: 12px;
+        }
+        body.tv-mode .file-name {
+            font-size: 1.2rem;
+        }
+        body.tv-mode .file-meta {
+            font-size: 1rem;
+        }
+        body.tv-mode .btn,
+        body.tv-mode .btn-icon {
+            min-height: 56px;
+            min-width: 56px;
+        }
+        body.tv-mode :focus-visible {
+            outline: 4px solid var(--focus);
+            outline-offset: 3px;
+            border-radius: 10px;
+        }
+        body.tv-mode .container {
+            max-width: 1400px;
+        }
         @media (prefers-reduced-motion: reduce) {
             * { transition: none !important; }
         }
@@ -575,6 +608,7 @@ HTML_TEMPLATE = """
                     <button type="submit" class="btn btn-secondary">Sign out</button>
                 </form>
                 {% endif %}
+                <button type="button" id="tvToggle" class="btn btn-secondary" aria-pressed="false" aria-label="Turn on television mode">TV mode</button>
                 <button type="button" id="themeToggle" class="btn-icon" aria-pressed="false" aria-label="Switch to dark mode">
                     <svg id="iconSun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="4"></circle>
@@ -780,6 +814,66 @@ HTML_TEMPLATE = """
                     });
                     refreshThemeUI();
                 }
+
+                // Television mode: bigger targets and arrow-key movement, because a
+                // remote sends arrows and Enter and nothing else.
+                var tvBtn = doc.getElementById('tvToggle');
+                function tvWanted() {
+                    var saved = null;
+                    var asked = null;
+                    try { asked = new URLSearchParams(window.location.search).get('tv'); } catch (e) {}
+                    if (asked === '1' || asked === '0') {
+                        try { localStorage.setItem('localshare-tv', asked); } catch (e) {}
+                        return asked === '1';
+                    }
+                    try { saved = localStorage.getItem('localshare-tv'); } catch (e) {}
+                    if (saved === '1') { return true; }
+                    if (saved === '0') { return false; }
+                    var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                    return !!coarse && window.innerWidth >= 900;
+                }
+                function applyTvMode(on) {
+                    doc.body.classList.toggle('tv-mode', on);
+                    if (tvBtn) {
+                        tvBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+                        tvBtn.setAttribute('aria-label', on ? 'Turn off television mode' : 'Turn on television mode');
+                    }
+                }
+                applyTvMode(tvWanted());
+                if (tvBtn) {
+                    tvBtn.addEventListener('click', function () {
+                        var next = !doc.body.classList.contains('tv-mode');
+                        applyTvMode(next);
+                        try { localStorage.setItem('localshare-tv', next ? '1' : '0'); } catch (e) {}
+                    });
+                }
+                function tvFocusables() {
+                    var nodes = doc.querySelectorAll('.file-link, .btn, .btn-icon, .breadcrumb a');
+                    return Array.prototype.filter.call(nodes, function (node) {
+                        return node.offsetParent !== null && !node.disabled;
+                    });
+                }
+                doc.addEventListener('keydown', function (event) {
+                    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) { return; }
+                    var key = event.key;
+                    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'ArrowLeft') { return; }
+                    var target = event.target;
+                    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) { return; }
+                    var list = tvFocusables();
+                    if (!list.length) { return; }
+                    var index = list.indexOf(target);
+                    if (key === 'ArrowLeft') {
+                        var up = doc.querySelector('.breadcrumb a');
+                        if (up && target !== up) { event.preventDefault(); up.focus(); }
+                        return;
+                    }
+                    event.preventDefault();
+                    if (index === -1) { list[0].focus(); return; }
+                    var next = key === 'ArrowDown' ? index + 1 : index - 1;
+                    if (next < 0) { next = 0; }
+                    if (next >= list.length) { next = list.length - 1; }
+                    list[next].focus();
+                });
 
                 var searchInput = doc.getElementById('fileSearch');
                 var clearBtn = doc.getElementById('searchClear');

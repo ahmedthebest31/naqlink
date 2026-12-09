@@ -218,3 +218,32 @@ def test_mdns_can_be_switched_off(tmp_path):
     finally:
         thread.stop()
         thread.join(timeout=5)
+
+
+def test_manifest_is_served_and_links_the_page(tmp_path):
+    port = free_port()
+    thread = ServerThread(
+        ServerSettings(
+            port=port,
+            share_path=str(tmp_path),
+            bind_address="127.0.0.1",
+            use_mdns=False,
+        )
+    )
+    thread.start()
+    assert thread.started_event.wait(timeout=10)
+    try:
+        base = f"http://127.0.0.1:{port}"
+        page = requests.get(base + "/", timeout=5).text
+        assert 'rel="manifest"' in page
+        assert "tv-mode" in page
+        manifest = requests.get(base + "/manifest.webmanifest", timeout=5)
+        assert manifest.status_code == 200
+        assert manifest.headers["Content-Type"].startswith("application/manifest+json")
+        payload = manifest.json()
+        assert payload["name"] == "localShare"
+        assert payload["start_url"] == "/"
+        assert payload["icons"][0]["type"] == "image/svg+xml"
+    finally:
+        thread.stop()
+        thread.join(timeout=5)
