@@ -265,3 +265,29 @@ def test_logout_requires_csrf_token(tmp_share):
     client.post("/login", data={"password": "secret"})
     assert client.post("/logout").status_code == 400
     assert client.get("/").status_code == 200
+
+
+def test_dotfiles_are_hidden_by_default(tmp_share):
+    with open(os.path.join(tmp_share, ".env"), "w", encoding="utf-8") as f:
+        f.write("SECRET_TOKEN=abc")
+    app = make_app(tmp_share)
+    client = app.test_client()
+    assert b".env" not in client.get("/").data
+    assert client.get("/files/.env").status_code == 404
+
+
+def test_dotfiles_are_served_when_enabled(tmp_share):
+    with open(os.path.join(tmp_share, ".env"), "w", encoding="utf-8") as f:
+        f.write("SECRET_TOKEN=abc")
+    app = make_app(tmp_share, show_hidden=True)
+    client = app.test_client()
+    assert b".env" in client.get("/").data
+    assert client.get("/files/.env").status_code == 200
+
+
+def test_hidden_path_segments_are_blocked(tmp_share):
+    os.makedirs(os.path.join(tmp_share, ".git"))
+    with open(os.path.join(tmp_share, ".git", "config"), "w", encoding="utf-8") as f:
+        f.write("[core]")
+    client = make_app(tmp_share).test_client()
+    assert client.get("/files/.git/config").status_code == 404
