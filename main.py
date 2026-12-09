@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import qrcode
-from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QActionGroup,
     QDesktopServices,
@@ -526,12 +526,24 @@ class LocalShareApp(QMainWindow):
 # --- 6. Main Execution ---
         
 def main():
+    # --smoke-test opens the window, waits one paint, prints a marker and exits 0.
+    # CI uses it to prove a freshly built artifact really starts on a clean machine.
+    smoke_test = "--smoke-test" in sys.argv[1:]
     load_translations()
     app = QApplication(sys.argv)
     if ICON_PATH.exists():
         app.setWindowIcon(QIcon(str(ICON_PATH)))
     window = LocalShareApp()
     window.show()
+    if smoke_test:
+        def _finish_smoke_test():
+            try:
+                print("smoke-test: window shown", flush=True)
+            except (OSError, ValueError):
+                pass
+            app.quit()
+
+        QTimer.singleShot(1500, _finish_smoke_test)
     sys.exit(app.exec())
 
 
