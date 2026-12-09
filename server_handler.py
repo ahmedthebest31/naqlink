@@ -156,6 +156,7 @@ class ServerSettings:
     idle_timeout_minutes: float = 30
     use_mdns: bool = True
     language: str = "en"
+    device_registry: object | None = None
 
 
 # Types a browser may render in place: media needs to stream, PDFs need the
@@ -251,7 +252,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
 
     throttle = LoginThrottle()
 
-    devices = DeviceRegistry()
+    devices = settings.device_registry or DeviceRegistry()
     app.config["DEVICE_REGISTRY"] = devices
 
     def client_ip() -> str:
@@ -1153,6 +1154,9 @@ class ServerThread(threading.Thread):
         self.rename_upload = settings.rename_upload
         self.max_upload_size = settings.max_upload_size_mb
         self.signals = WorkerSignals()
+        if settings.device_registry is None:
+            settings.device_registry = DeviceRegistry()
+        self.devices = settings.device_registry
         self.flask_app = create_app(settings, log=self.signals.log_message.emit)
         self.server = None
         self.started_event = threading.Event()
