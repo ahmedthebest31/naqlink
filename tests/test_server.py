@@ -291,3 +291,26 @@ def test_hidden_path_segments_are_blocked(tmp_share):
         f.write("[core]")
     client = make_app(tmp_share).test_client()
     assert client.get("/files/.git/config").status_code == 404
+
+
+def test_html_upload_is_served_as_an_attachment(tmp_share):
+    with open(os.path.join(tmp_share, "evil.html"), "w", encoding="utf-8") as f:
+        f.write("<script>alert(1)</script>")
+    resp = make_app(tmp_share).test_client().get("/files/evil.html")
+    assert resp.status_code == 200
+    assert resp.headers["Content-Disposition"].startswith("attachment")
+    assert "sandbox" in resp.headers["Content-Security-Policy"]
+
+
+def test_svg_is_served_as_an_attachment(tmp_share):
+    with open(os.path.join(tmp_share, "logo.svg"), "w", encoding="utf-8") as f:
+        f.write("<svg xmlns='http://www.w3.org/2000/svg'></svg>")
+    resp = make_app(tmp_share).test_client().get("/files/logo.svg")
+    assert resp.headers["Content-Disposition"].startswith("attachment")
+
+
+def test_images_stay_inline_for_preview(tmp_share):
+    with open(os.path.join(tmp_share, "cat.png"), "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n")
+    resp = make_app(tmp_share).test_client().get("/files/cat.png")
+    assert resp.headers["Content-Disposition"].startswith("inline")

@@ -29,6 +29,7 @@ from PySide6.QtCore import QObject, Signal
 from werkzeug.utils import secure_filename
 
 from security import (
+    FILE_CSP,
     LoginThrottle,
     apply_security_headers,
     csrf_token_is_valid,
@@ -76,6 +77,24 @@ class ServerSettings:
     use_tls: bool = False
     cert_dir: str | None = None
     language: str = "en"
+
+
+# Types a browser may render in place: media needs to stream, PDFs need the
+# viewer, plain text is inert with nosniff.
+INLINE_EXTENSIONS = frozenset(
+    {
+        "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "ico",
+        "mp4", "webm", "ogv", "m4v", "mov",
+        "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus",
+        "pdf", "txt", "log", "csv", "md",
+    }
+)
+
+
+def is_inline_safe(filename: str) -> bool:
+    """True when the file may be shown in place instead of downloaded."""
+    extension = os.path.splitext(filename)[1].lower().lstrip(".")
+    return extension in INLINE_EXTENSIONS
 
 
 def unique_filename(directory, filename):
@@ -188,6 +207,32 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
         if "zip" in mime_type or "rar" in mime_type:
             return "icon-archive"
         return "icon-file"
+
+    def serve_share_file(relative: str, as_attachment: bool | None = None):
+        """Send one file out of the share with a content type we trust.
+
+        A file that the browser would treat as a document (HTML, SVG, XML) is
+        always a download, because rendering it on this origin would let it
+        read the rest of the share.
+        """
+        download_name = os.path.basename(relative)
+        if as_attachment is None:
+            as_attachment = not is_inline_safe(download_name)
+        response = send_from_directory(
+            app.config['SHARE_PATH'],
+            relative,
+            as_attachment=as_attachment,
+            download_name=download_name,
+            conditional=True,
+        )
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        if as_attachment:
+            response.headers['Content-Security-Policy'] = FILE_CSP
+        else:
+            mime_type = (response.mimetype or "").lower()
+            if mime_type.startswith("text/"):
+                response.headers['Content-Security-Policy'] = "sandbox; default-src 'none'"
+        return response
 
     def new_nonce() -> str:
         nonce = secrets.token_urlsafe(16)
@@ -340,9 +385,7 @@ def create_app(settings: ServerSettings, log: Callable[[str], None] | None = Non
             abort(404)
 
         log(f"[Access] ({client_ip()}) - GET /files/{filename}")
-        response = send_from_directory(app.config['SHARE_PATH'], filename, as_attachment=False)
-        response.headers['X-Content-Type-Options'] = 'nosniff'
-        return response
+        return serve_share_file(filename)
 
     @app.errorhandler(413)
     def file_too_large(e):
