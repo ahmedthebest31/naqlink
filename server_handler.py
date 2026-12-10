@@ -6,6 +6,7 @@ import errno
 import functools
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import tempfile
@@ -206,6 +207,19 @@ def is_inline_safe(filename: str) -> bool:
     return extension in INLINE_EXTENSIONS
 
 
+ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def strip_ansi(text: str) -> str:
+    """Drop the colour escapes werkzeug wraps around its status codes.
+
+    The activity log is shown in the window and read aloud by a screen reader,
+    which spells out every escape sequence as characters, so the escapes never
+    reach it.
+    """
+    return ANSI_ESCAPE.sub("", text)
+
+
 def make_request_handler(log: Callable[[str], None]):
     """Build a werkzeug request handler that hides its identity.
 
@@ -219,11 +233,11 @@ def make_request_handler(log: Callable[[str], None]):
 
         def log(self, type, message, *args) -> None:
             text = message % args if args else message
-            log(f"[Server] {text}")
+            log(f"[Server] {strip_ansi(text)}")
 
         def log_message(self, format, *args) -> None:
             text = format % args if args else format
-            log(f"[Server] {text}")
+            log(f"[Server] {strip_ansi(text)}")
 
     return Handler
 
