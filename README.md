@@ -7,6 +7,8 @@
 ![Release](https://img.shields.io/github/v/release/ahmedthebest31/naqlink)
 ![Downloads](https://img.shields.io/github/downloads/ahmedthebest31/naqlink/total)
 
+Website: [https://ahmedthebest31.github.io/naqlink/](https://ahmedthebest31.github.io/naqlink/)
+
 **Send a file to any device on your network. The other device needs nothing installed.**
 
 naqlink turns one computer into a small file server for the network it is on. The other side, whether that is an Android phone, an iPad, a smart TV browser or another laptop, opens a web address and gets a normal file browser: browse folders, download, upload, play a video and come back to it later.
