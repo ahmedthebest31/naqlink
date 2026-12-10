@@ -2,6 +2,8 @@ import os
 import ssl
 import stat
 
+import pytest
+
 from tls import CERT_FILE, KEY_FILE, ensure_certificate
 
 
@@ -26,6 +28,12 @@ def test_certificate_is_created_with_the_expected_names(tmp_path):
 
 
 def test_key_file_is_private(tmp_path):
+    if os.name == "nt":
+        # Windows has no file mode to check: chmod there only toggles the
+        # read-only flag, and the key is protected by the ACL of the per-user
+        # AppData folder it is written into. The POSIX check below is the one
+        # that can be proven from a test.
+        pytest.skip("Windows has no POSIX file mode to assert")
     _, key_path = ensure_certificate(tmp_path, ["192.168.1.50"])
     mode = stat.S_IMODE(os.stat(key_path).st_mode)
     assert mode == 0o600

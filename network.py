@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 from dataclasses import dataclass
 
@@ -135,6 +136,43 @@ def is_reachable_from_network() -> bool:
     )
 
 
+def probe_socket_options(os_name: str | None = None) -> list[tuple[int, int]]:
+    """The socket options a probe needs to answer "is this port free?" honestly.
+
+    On POSIX, SO_REUSEADDR only means "do not wait for a socket the kernel is
+    still holding in TIME_WAIT", so a probe that sets it still fails while
+    another program is listening. Windows gives the same name the opposite
+    meaning: a socket that asks for it may bind a port another program is
+    listening on, so a probe with it reports a busy port as free, the program
+    starts, and the bind then fails or the two programs share the traffic.
+    Windows has SO_EXCLUSIVEADDRUSE for the meaning we want: the bind fails if
+    anyone else holds the port, which is the answer POSIX gives us for free.
+    """
+    name = os.name if os_name is None else os_name
+    if name != "nt":
+        return [(socket.SOL_SOCKET, socket.SO_REUSEADDR)]
+    exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    return [] if exclusive is None else [(socket.SOL_SOCKET, exclusive)]
+
+
+def probe_bind(host: str, port: int) -> OSError | None:
+    """Try to take host:port the way the server would.
+
+    Returns the error the bind raised, or None when the address is free. The
+    socket is always closed, so a probe never holds the port it just tested.
+    """
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        for level, option in probe_socket_options():
+            probe.setsockopt(level, option, 1)
+        probe.bind((host, port))
+    except OSError as error:
+        return error
+    finally:
+        probe.close()
+    return None
+
+
 def find_free_port(host: str, start: int, tries: int = 20) -> int | None:
     """The first port at or after `start` that this machine can bind.
 
@@ -142,11 +180,6 @@ def find_free_port(host: str, start: int, tries: int = 20) -> int | None:
     experience when 8001 is sitting there free.
     """
     for port in range(start, min(start + tries, 65536)):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                probe.bind((host, port))
-            except OSError:
-                continue
+        if probe_bind(host, port) is None:
             return port
     return None

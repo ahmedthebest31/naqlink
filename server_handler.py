@@ -35,7 +35,7 @@ from markupsafe import escape
 from PySide6.QtCore import QObject, Signal
 from werkzeug.serving import WSGIRequestHandler
 
-from network import get_local_ip
+from network import get_local_ip, probe_bind
 from security import (
     FILE_CSP,
     LoginThrottle,
@@ -228,15 +228,41 @@ def make_request_handler(log: Callable[[str], None]):
     return Handler
 
 
+# The Windows socket error numbers, named so the check above reads plainly.
+WINDOWS_ADDR_IN_USE = 10048
+WINDOWS_ACCESS_DENIED = 10013
+
+
+def remove_quietly(path: Path) -> None:
+    """Delete a temporary file, tolerating a platform that still holds it open.
+
+    Windows refuses to delete a file another handle has open, and the response
+    that is finishing may not have released the archive yet. A leftover file in
+    the share's own temporary folder is harmless; an exception inside the
+    response would end the download for the visitor.
+    """
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def describe_bind_error(error: OSError, host: str, port: int) -> str:
     """Turn a socket error into a sentence the window can show."""
     import errno
 
-    if error.errno == errno.EADDRINUSE:
+    # Windows reports these conditions under its own numbers, and Python passes
+    # them through unchanged: 10048 is "address already in use" and 10013 is the
+    # access denial a reserved port gives. Comparing only against the POSIX
+    # codes would drop a Windows user onto the generic message.
+    in_use = {errno.EADDRINUSE, WINDOWS_ADDR_IN_USE}
+    refused = {errno.EACCES, WINDOWS_ACCESS_DENIED}
+
+    if error.errno in in_use:
         return (
             f"Port {port} is already in use by another program. Pick a different port."
         )
-    if error.errno == errno.EACCES:
+    if error.errno in refused:
         return f"Permission denied for port {port}. Ports below 1024 need administrator rights."
     if error.errno == errno.EADDRNOTAVAIL:
         return f"The address {host} is not available on this computer any more. Pick another interface."
@@ -245,13 +271,46 @@ def describe_bind_error(error: OSError, host: str, port: int) -> str:
 
 def check_bind_available(host: str, port: int) -> str | None:
     """Return a readable error when the address cannot be bound, else None."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            probe.bind((host, port))
-        except OSError as error:
-            return describe_bind_error(error, host, port)
-    return None
+    error = probe_bind(host, port)
+    if error is None:
+        return None
+    return describe_bind_error(error, host, port)
+
+
+def create_wsgi_server(
+    app,
+    host: str,
+    port: int,
+    ssl_context=None,
+    request_handler=None,
+    os_name: str | None = None,
+):
+    """Build the threaded WSGI server, without port sharing where it is unsafe.
+
+    werkzeug sets SO_REUSEADDR on the listening socket. On POSIX that only skips
+    TIME_WAIT, but on Windows it lets a second copy of the program bind the same
+    port while the first is listening, so the two silently split the visitors
+    between them and the second window looks like it started when it did not.
+    Turning the option off there means the second copy fails to bind, which the
+    caller already turns into "this port is in use, try the next one".
+    """
+    from werkzeug.serving import ThreadedWSGIServer
+
+    name = os.name if os_name is None else os_name
+    server_class = ThreadedWSGIServer
+    if name == "nt":
+
+        class ExclusiveAddressServer(ThreadedWSGIServer):
+            allow_reuse_address = False
+
+        server_class = ExclusiveAddressServer
+    return server_class(
+        host,
+        port,
+        app,
+        handler=request_handler,
+        ssl_context=ssl_context,
+    )
 
 
 def create_app(
@@ -1186,7 +1245,7 @@ def create_app(
             download_name=(os.path.basename(entry["path"]) or "localShare") + ".zip",
             mimetype="application/zip",
         )
-        response.call_on_close(lambda: archive_path.unlink(missing_ok=True))
+        response.call_on_close(lambda: remove_quietly(archive_path))
         return response
 
     @app.get("/g/<code>/watch")
@@ -1260,7 +1319,7 @@ def create_app(
             mimetype="application/zip",
         )
         response.headers["Content-Security-Policy"] = FILE_CSP
-        response.call_on_close(lambda: archive_path.unlink(missing_ok=True))
+        response.call_on_close(lambda: remove_quietly(archive_path))
         return response
 
     @app.errorhandler(413)
@@ -1298,18 +1357,15 @@ class ServerThread(threading.Thread):
 
     def run(self):
         try:
-            from werkzeug.serving import make_server
-
             log_emit = self.signals.log_message.emit
 
             class Server(threading.Thread):
                 def __init__(self, app, host, port, ssl_context=None):
                     super().__init__()
-                    self.srv = make_server(
+                    self.srv = create_wsgi_server(
+                        app,
                         host,
                         port,
-                        app,
-                        threaded=True,
                         ssl_context=ssl_context,
                         request_handler=make_request_handler(log_emit),
                     )

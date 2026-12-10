@@ -117,7 +117,12 @@ def ensure_certificate(directory, hostnames, force: bool = False) -> tuple[str, 
 
     tmp_key = key_path.with_suffix(".pem.tmp")
     tmp_key.write_bytes(key_bytes)
-    os.chmod(tmp_key, 0o600)
+    if os.name != "nt":
+        # Windows has no file mode: os.chmod there can only toggle the read-only
+        # flag, and the key is protected by the ACL of the per-user AppData
+        # folder it lives in. Asking for 0o600 on POSIX keeps other local users
+        # out on the machines where that actually means something.
+        os.chmod(tmp_key, 0o600)
     os.replace(tmp_key, key_path)
 
     tmp_cert = cert_path.with_suffix(".pem.tmp")

@@ -207,7 +207,8 @@ def test_a_busy_port_offers_the_next_free_one(qapp, tmp_path, monkeypatch):
 
     monkeypatch.setattr(main, "CONFIG_FILE", str(tmp_path / "config.json"))
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as busy:
-        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # Plain listener: on Windows SO_REUSEADDR would let the program bind
+        # this very port, which is the opposite of a busy port.
         busy.bind(("127.0.0.1", 0))
         busy.listen(1)
         taken = busy.getsockname()[1]

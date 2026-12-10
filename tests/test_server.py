@@ -190,10 +190,10 @@ def test_stop_without_running_server_does_not_crash(tmp_share):
 
 
 def test_stop_after_failed_bind_does_not_crash(tmp_share, monkeypatch):
-    def fake_make_server(*args, **kwargs):
+    def fake_server(*args, **kwargs):
         raise OSError("[WinError 10048] address already in use")
 
-    monkeypatch.setattr("werkzeug.serving.make_server", fake_make_server)
+    monkeypatch.setattr("server_handler.create_wsgi_server", fake_server)
     thread = ServerThread(ServerSettings(share_path=tmp_share))
     thread.start()
     thread.join(timeout=5)
@@ -810,3 +810,32 @@ def test_guest_link_refuses_traversal(tmp_share):
         "/api/guest-links", json={"path": "../etc/passwd", "minutes": 10}
     )
     assert resp.status_code == 404
+
+
+def test_the_server_does_not_share_its_port_on_windows():
+    """A second copy of the program must fail to bind, not quietly share."""
+    from server_handler import create_wsgi_server
+
+    class FakeApp:
+        def __call__(self, environ, start_response):
+            return []
+
+    for os_name, expected in (("nt", False), ("posix", True)):
+        server = create_wsgi_server(FakeApp(), "127.0.0.1", 0, os_name=os_name)
+        try:
+            assert server.allow_reuse_address is expected
+        finally:
+            server.server_close()
+
+
+def test_a_busy_port_is_reported_in_words_on_every_platform():
+    import errno
+
+    from server_handler import describe_bind_error
+
+    posix = describe_bind_error(OSError(errno.EADDRINUSE, "in use"), "127.0.0.1", 8000)
+    windows = describe_bind_error(
+        OSError(getattr(errno, "WSAEADDRINUSE", 10048), "in use"), "127.0.0.1", 8000
+    )
+    assert "already in use" in posix
+    assert "already in use" in windows
