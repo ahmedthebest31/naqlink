@@ -87,12 +87,14 @@ Grab the latest release from the [Releases page](https://github.com/ahmedthebest
 
 - 🪟 **Windows x64 Installer** (`naqlink-windows-x64-setup.exe`), Inno Setup installer, installs per user into `%LOCALAPPDATA%\naqlink`.
 - 🪟 **Windows on ARM Installer** (`naqlink-windows-arm64-setup.exe`), the same installer built for ARM64 Windows.
+- 🪟 **Windows x64 Portable** (`naqlink-windows-x64-portable.zip`), the same program without an install: unzip it anywhere and run `naqlink.exe`.
+- 🪟 **Windows on ARM Portable** (`naqlink-windows-arm64-portable.zip`), the portable build for ARM64 Windows.
 - 🐧 **Linux x64** (`naqlink-linux-x64.zip`), a folder holding the `naqlink` executable and the files it needs.
 - 🍎 **macOS Apple Silicon** (`naqlink-mac-apple-silicon.zip`), `naqlink.app` for M-series Macs.
 - 🍎 **macOS Intel** (`naqlink-mac-intel.zip`), `naqlink.app` for Intel Macs.
 - ✅ **checksums-*.txt**: SHA256 checksums for verifying every asset.
 
-Windows ships as an installer for each architecture. Linux and macOS ship as a folder in a zip, not a single file: unzip it, keep the folder together, and run the program inside it. On macOS open `naqlink.app`. The executable needs the libraries beside it, so do not move it out on its own.
+On Windows the installer is the normal choice: it installs per user and keeps the updater working. The portable zip is there for a machine you cannot install on or a USB stick you carry; it is the same build with no installer and no updater, so updates are a fresh download. Linux and macOS ship as a folder in a zip, not a single file: unzip it, keep the folder together, and run the program inside it. On macOS open `naqlink.app`. The executable needs the libraries beside it, so do not move it out on its own.
 
 ### 🍎 macOS first launch
 

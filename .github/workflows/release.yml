@@ -99,18 +99,31 @@ jobs:
           if ($output -notmatch "smoke-test: window shown") { exit 1 }
 
 
+      - name: Assemble the portable zip
+        # The installer and the portable hold the same folder, so the portable
+        # costs one zip and no second build: it is the same binaries the smoke
+        # test above just ran.
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\naqlink -DestinationPath "naqlink-windows-${{ matrix.arch }}-portable.zip" -CompressionLevel Optimal
+
       - name: Generate SHA256 Checksums
         shell: pwsh
         run: |
-          $setup = "naqlink-windows-${{ matrix.arch }}-setup.exe"
-          $hash = (Get-FileHash "output\$setup" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $setup" | Out-File "checksums-windows-${{ matrix.arch }}.txt" -Encoding ascii
+          $names = @("naqlink-windows-${{ matrix.arch }}-setup.exe", "naqlink-windows-${{ matrix.arch }}-portable.zip")
+          $lines = foreach ($name in $names) {
+            $path = if ($name -like "*-setup.exe") { "output\$name" } else { $name }
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name"
+          }
+          $lines | Out-File "checksums-windows-${{ matrix.arch }}.txt" -Encoding ascii
 
       - name: Upload the Windows assets to the release
         uses: softprops/action-gh-release@v2
         with:
           files: |
             output/naqlink-windows-${{ matrix.arch }}-setup.exe
+            naqlink-windows-${{ matrix.arch }}-portable.zip
             checksums-windows-${{ matrix.arch }}.txt
 
   build-linux:
