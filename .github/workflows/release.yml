@@ -199,3 +199,70 @@ jobs:
           files: |
             localShare-mac-x64.zip
             checksums-macos.txt
+
+  publish-manifest:
+    # Every installed copy reads version.json from main, so it has to name the
+    # release that was just published. Leaving that to a person is the step that
+    # gets forgotten, and a stale manifest means the updater either offers
+    # nothing or points at assets that no longer exist. The manifest is written
+    # from the assets that were really uploaded, and the job fails rather than
+    # publishing a URL that would not work.
+    name: Publish the update manifest
+    needs: [prepare, build-windows, build-linux, build-macos]
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Collect the published assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPOSITORY/releases/tags/$TAG" > release.json
+          python3 -c 'import json;print("assets:", ", ".join(a["name"] for a in json.load(open("release.json"))["assets"]))'
+
+      - name: Write version.json from the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_BODY: ${{ github.event.release.body }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$RELEASE_BODY" > release-notes.txt
+          python3 scripts/update_version_manifest.py \
+            --tag "$TAG" \
+            --assets-json release.json \
+            --notes-file release-notes.txt \
+            --output version.json
+          rm -f release-notes.txt release.json
+
+      - name: Commit the manifest back to main
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- version.json; then
+            echo "version.json already names $TAG"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          git commit -m "chore(release): point the update manifest at $TAG"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "version.json pushed for $TAG"
+              exit 0
+            fi
+            echo "push rejected, rebasing on main and trying again"
+            sleep 5
+            git pull --rebase origin main
+          done
+          echo "::error::could not push version.json to main, so installed copies will not see $TAG"
+          exit 1
