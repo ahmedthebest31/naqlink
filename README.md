@@ -36,6 +36,24 @@ The one thing it will not do: it is not a way to publish files to the internet. 
 2. Run it, pick a folder, press **Start sharing**.
 3. Scan the QR code with your phone, or type the address the window shows into any browser on the same network.
 
+### Screenshots
+
+The window on the machine that shares the folder: the folder it is serving, the address another device types, and the code for that address beside it.
+
+![The naqlink window: a Folder field set to /tmp/share with a Choose folder button, Start Server and Stop Server buttons, the status line Running at http://172.20.156.6:8000, a URL field with Copy and Open in browser buttons and a QR code beside it, a note that the .local name is turned off, Allow Uploads and Use Password checkboxes, and an activity log reading Starting server on port 8000 then Server started successfully.](docs/screenshots/naqlink-window.png)
+
+The same folder open in a phone browser, where each file becomes a card with its size, its date and its actions under the name.
+
+![The naqlink listing on a phone 390 pixels wide: an Online badge, a TV mode button and a theme button at the top, an Upload File card, then five file cards for Brand assets, Design brief.pdf, Launch checklist.md, Product demo.mp4 and Team offsite.jpg, each with its size and date.](docs/screenshots/naqlink-phone-listing.png)
+
+A video you started earlier waits at the top of the page, so you can pick it up where you left it.
+
+![The Continue watching card above the upload box, naming Product demo.mp4 and reading 12% watched.](docs/screenshots/naqlink-continue-watching.png)
+
+A video plays in the browser, with the way back to the folder and the way to download the file instead.
+
+![The player page for Product demo.mp4: the video playing at 0:09 of 0:42, with a Back to files button at the top, then Download the file instead and Open the raw file.](docs/screenshots/naqlink-player.png)
+
 ### Status
 
 - The test suite runs on **Linux and Windows** in CI on every push, and both jobs must pass before a change lands.
