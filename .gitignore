@@ -194,3 +194,9 @@ nuitka-crash-report.xml
 app/
 build/
 dist/ruff.json
+
+# The program writes the user settings and the activity log here when it runs
+# from source; they must never be committed.
+config.json
+activity.log
+activity.log.1
