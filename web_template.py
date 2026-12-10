@@ -35,6 +35,7 @@ HTML_TEMPLATE = """
             --btn2-border: #D1D5DB;
             --btn2-hover: #F8FAFC;
             --chip-bg: #EFF6FF;
+            --icon-text: #334155;
             --focus: #1E40AF;
             --ok-text: #065F46;
             --ok-bg: #ECFDF5;
@@ -61,6 +62,7 @@ HTML_TEMPLATE = """
                 --btn2-border: #475569;
                 --btn2-hover: #26334A;
                 --chip-bg: #334155;
+                --icon-text: #CBD5E1;
                 --focus: #FBBF24;
                 --ok-text: #A7F3D0;
                 --ok-bg: #064E3B;
@@ -87,6 +89,7 @@ HTML_TEMPLATE = """
             --btn2-border: #475569;
             --btn2-hover: #26334A;
             --chip-bg: #334155;
+            --icon-text: #CBD5E1;
             --focus: #FBBF24;
             --ok-text: #A7F3D0;
             --ok-bg: #064E3B;
@@ -398,7 +401,7 @@ HTML_TEMPLATE = """
         .icon-audio { color: #0E7490; }
         .icon-image { color: #15803D; }
         .icon-archive { color: #B45309; }
-        .icon-text { color: #334155; }
+        .icon-text { color: var(--icon-text); }
         .icon-folder { color: #B45309; }
         .file-name { flex: 1; min-width: 0; }
         .file-meta {
@@ -542,27 +545,39 @@ HTML_TEMPLATE = """
             .container { padding-inline: 2rem; }
         }
         /* A phone is the client this app is built for, so a row folds instead of
-           squeezing the name: the name keeps the first line beside its icon, the
-           size and date move under it, and the row actions follow on their own
-           line. Above this width nothing changes. */
+           squeezing the name: the whole row becomes one card, the name keeps the
+           first line beside its icon, the size and date move under it, and the
+           row actions follow on their own line. Above this width nothing
+           changes. */
         @media (max-width: 560px) {
-            .file-item {
+            .file-list:not(.grid-view) .file-item {
                 flex-direction: column;
                 align-items: stretch;
-                gap: 0.35rem;
+                gap: 0.25rem;
+                padding: 0.5rem 0.75rem;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--surface-alt);
             }
-            .file-item + .file-item { margin-top: 0.75rem; }
-            .file-link { flex-wrap: wrap; row-gap: 0.25rem; }
-            .file-name {
+            .file-list:not(.grid-view) .file-item + .file-item { margin-top: 0.5rem; }
+            .file-list:not(.grid-view) .file-link {
+                flex-wrap: wrap;
+                row-gap: 0.25rem;
+                min-height: 0;
+                padding: 0;
+                border: none;
+                background: transparent;
+            }
+            .file-list:not(.grid-view) .file-name {
                 flex: 1 1 auto;
                 word-break: break-word;
                 overflow-wrap: anywhere;
             }
-            .file-meta {
+            .file-list:not(.grid-view) .file-meta {
                 flex-basis: 100%;
                 white-space: normal;
             }
-            .row-actions { justify-content: flex-end; }
+            .file-list:not(.grid-view) .row-actions { justify-content: flex-end; }
             .file-list.grid-view .file-item { flex-direction: column; }
             .file-list.grid-view .row-actions { justify-content: center; }
         }
