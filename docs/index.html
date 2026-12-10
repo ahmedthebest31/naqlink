@@ -70,7 +70,7 @@
           <a class="platform" data-asset="naqlink-windows-x64-setup.exe" href="https://github.com/ahmedthebest31/naqlink/releases/latest">
             <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.6l7.6-1.05v7.2H3zM11.6 4.4L21 3v8.75h-9.4zM3 12.75h7.6v7.2L3 18.9zM11.6 12.75H21V21l-9.4-1.3z"/></svg>
             <span class="p-name" data-i18n="p_win_x64">Windows 64-bit</span>
-            <span class="p-note" data-i18n="p_win_x64_note">Installer, per user</span>
+            <span class="p-note" data-i18n="p_win_x64_note">Installer, run it and follow the steps</span>
             <span class="p-size" data-size></span>
           </a>
         </li>
@@ -78,7 +78,7 @@
           <a class="platform" data-asset="naqlink-windows-x64-portable.zip" href="https://github.com/ahmedthebest31/naqlink/releases/latest">
             <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.6l7.6-1.05v7.2H3zM11.6 4.4L21 3v8.75h-9.4zM3 12.75h7.6v7.2L3 18.9zM11.6 12.75H21V21l-9.4-1.3z"/></svg>
             <span class="p-name" data-i18n="p_win_x64_portable">Windows 64-bit, portable</span>
-            <span class="p-note" data-i18n="p_win_x64_portable_note">Zip, no installation</span>
+            <span class="p-note" data-i18n="p_win_x64_portable_note">Installer, run it and follow the steps</span>
             <span class="p-size" data-size></span>
           </a>
         </li>
@@ -86,7 +86,7 @@
           <a class="platform" data-asset="naqlink-windows-arm64-portable.zip" href="https://github.com/ahmedthebest31/naqlink/releases/latest">
             <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.6l7.6-1.05v7.2H3zM11.6 4.4L21 3v8.75h-9.4zM3 12.75h7.6v7.2L3 18.9zM11.6 12.75H21V21l-9.4-1.3z"/></svg>
             <span class="p-name" data-i18n="p_win_arm">Windows on ARM</span>
-            <span class="p-note" data-i18n="p_win_arm_note">Zip, portable</span>
+            <span class="p-note" data-i18n="p_win_arm_note">Installer, run it and follow the steps</span>
             <span class="p-size" data-size></span>
           </a>
         </li>
@@ -110,7 +110,7 @@
           <a class="platform" data-asset="naqlink-linux-x64.zip" href="https://github.com/ahmedthebest31/naqlink/releases/latest">
             <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6c-2.2 0-3.6 1.7-3.6 3.8 0 1.4.3 2.2-.5 3.6-1 1.8-2.2 3.4-2.2 5.5 0 2.6 2.8 4.9 6.3 4.9s6.3-2.3 6.3-4.9c0-2.1-1.2-3.7-2.2-5.5-.8-1.4-.5-2.2-.5-3.6 0-2.1-1.4-3.8-3.6-3.8z"/><path d="M10.3 6.1h.01M13.7 6.1h.01"/><path d="M12 7.6l-1 1.5h2z"/><path d="M9.2 19.6l-1.6 1.8M14.8 19.6l1.6 1.8"/></g></svg>
             <span class="p-name" data-i18n="p_linux">Linux 64-bit</span>
-            <span class="p-note" data-i18n="p_linux_note">Portable executable, zip</span>
+            <span class="p-note" data-i18n="p_linux_note">Zip of the folder, unzip and run the file inside</span>
             <span class="p-size" data-size></span>
           </a>
         </li>
@@ -199,7 +199,7 @@
     <ol class="steps">
       <li>
         <h3 data-i18n="how_step1_title">Run it where the files are</h3>
-        <p data-i18n="how_step1_body">The first run says plainly that the folder you pick will be visible to every device on the network, and offers a password right there.</p>
+        <p data-i18n="how_step1_body">On Windows run the installer. On macOS and Linux unzip the download, then run the file inside the folder. The first run says plainly that the folder you pick will be visible to every device on the network, and offers a password right there.</p>
       </li>
       <li>
         <h3 data-i18n="how_step2_title">Pick a folder and press Start sharing</h3>
@@ -313,36 +313,24 @@
     <p class="intro" data-i18n="shots_intro">The window on the machine that shares the folder, and the same folder open in a phone browser.</p>
     <div class="shots">
       <figure class="shot-wide">
-        <picture>
-          <source srcset="screenshots/naqlink-window.webp" type="image/webp">
-          <img src="screenshots/naqlink-window.png" alt="The naqlink window: a Folder field set to /tmp/share with a Choose folder button, Start Server and Stop Server buttons, the status line Running at http://172.20.156.6:8000, a URL field with Copy and Open in browser buttons and a QR code beside it, a note that the .local name is turned off, Allow Uploads and Use Password checkboxes, and an activity log reading Starting server on port 8000 then Server started successfully." data-i18n-attr="alt:alt_window" width="2000" height="1400" loading="lazy" decoding="async">
-        </picture>
+        <img src="screenshots/naqlink-window.png" alt="The naqlink window: a Folder field set to /tmp/share with a Choose folder button, Start Server and Stop Server buttons, the status line Running at http://172.20.156.6:8000, a URL field with Copy and Open in browser buttons and a QR code beside it, a note that the .local name is turned off, Allow Uploads and Use Password checkboxes, and an activity log reading Starting server on port 8000 then Server started successfully." data-i18n-attr="alt:alt_window" width="2000" height="1400" loading="lazy" decoding="async">
         <figcaption data-i18n="cap_window">The window on the machine that shares the folder: the folder it is serving, the address another device types, and the code for that address beside it.</figcaption>
       </figure>
 
       <div class="figures-2">
         <figure class="shot-phone">
-          <picture>
-            <source srcset="screenshots/naqlink-phone-listing.webp" type="image/webp">
-            <img src="screenshots/naqlink-phone-listing.png" alt="The naqlink listing on a phone 390 pixels wide: an Online badge, a TV mode button and a theme button at the top, an Upload File card, then five file cards for Brand assets, Design brief.pdf, Launch checklist.md, Product demo.mp4 and Team offsite.jpg, each with its size and date." data-i18n-attr="alt:alt_phone" width="1170" height="4587" loading="lazy" decoding="async">
-          </picture>
+        <img src="screenshots/naqlink-phone-listing.png" alt="The naqlink listing on a phone 390 pixels wide: an Online badge, a TV mode button and a theme button at the top, an Upload File card, then five file cards for Brand assets, Design brief.pdf, Launch checklist.md, Product demo.mp4 and Team offsite.jpg, each with its size and date." data-i18n-attr="alt:alt_phone" width="1170" height="4587" loading="lazy" decoding="async">
           <figcaption data-i18n="cap_phone">The same folder in a phone browser, where each file becomes a card with its size, its date and its actions under the name.</figcaption>
         </figure>
 
         <figure class="shot-phone">
-          <picture>
-            <source srcset="screenshots/naqlink-player.webp" type="image/webp">
-            <img src="screenshots/naqlink-player.png" alt="The player page for Product demo.mp4: the video playing at 0:09 of 0:42, with a Back to files button at the top, then Download the file instead and Open the raw file." data-i18n-attr="alt:alt_player" width="1170" height="2532" loading="lazy" decoding="async">
-          </picture>
+        <img src="screenshots/naqlink-player.png" alt="The player page for Product demo.mp4: the video playing at 0:09 of 0:42, with a Back to files button at the top, then Download the file instead and Open the raw file." data-i18n-attr="alt:alt_player" width="1170" height="2532" loading="lazy" decoding="async">
           <figcaption data-i18n="cap_player">A video plays in the browser, with the way back to the folder and the way to download the file instead.</figcaption>
         </figure>
       </div>
 
       <figure class="shot-wide shot-mid">
-        <picture>
-          <source srcset="screenshots/naqlink-continue-watching.webp" type="image/webp">
-          <img src="screenshots/naqlink-continue-watching.png" alt="The Continue watching card above the upload box, naming Product demo.mp4 and reading 12% watched." data-i18n-attr="alt:alt_continue" width="2000" height="2200" loading="lazy" decoding="async">
-        </picture>
+        <img src="screenshots/naqlink-continue-watching.png" alt="The Continue watching card above the upload box, naming Product demo.mp4 and reading 12% watched." data-i18n-attr="alt:alt_continue" width="2000" height="2200" loading="lazy" decoding="async">
         <figcaption data-i18n="cap_continue">A video you started earlier waits at the top of the page, so you can pick it up where you left off.</figcaption>
       </figure>
     </div>
@@ -351,7 +339,7 @@
   <section class="wrap section video-block" id="video" aria-labelledby="video-title" hidden>
     <h2 id="video-title" data-i18n="video_title">Demo</h2>
     <p class="intro" data-i18n="video_intro">From one window to a phone browser, in one take.</p>
-    <video controls preload="none" playsinline width="1280" height="720">
+    <video controls preload="none" playsinline width="1100" height="820">
       <source src="media/naqlink-demo.mp4" type="video/mp4">
       <p data-i18n="video_fallback">Your browser cannot play this video. It is also on the <a href="https://github.com/ahmedthebest31/naqlink/releases/latest">releases page</a>.</p>
     </video>

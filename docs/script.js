@@ -41,17 +41,17 @@
     cta_note_mobile: "naqlink يعمل على الحاسوب الذي فيه الملفات، لا على الهاتف. اختر نظام حاسوبك من القائمة.",
     other_downloads: "تنزيلات أخرى",
     p_win_x64: "ويندوز 64 بت",
-    p_win_x64_note: "مثبّت، لكل مستخدم",
+    p_win_x64_note: "مثبّت، شغّله واتبع الخطوات",
     p_win_x64_portable: "ويندوز 64 بت، محمول",
-    p_win_x64_portable_note: "ملف مضغوط، بلا تثبيت",
+    p_win_x64_portable_note: "مثبّت، شغّله واتبع الخطوات",
     p_win_arm: "ويندوز على ARM",
-    p_win_arm_note: "ملف مضغوط، محمول",
+    p_win_arm_note: "مثبّت، شغّله واتبع الخطوات",
     p_mac_arm: "ماك، شريحة Apple",
-    p_mac_arm_note: "M1 وما بعده، ملف مضغوط",
+    p_mac_arm_note: "ملف مضغوط فيه التطبيق، فكّه وافتحه",
     p_mac_intel: "ماك، معالج Intel",
-    p_mac_intel_note: "أجهزة ماك بمعالج Intel، ملف مضغوط",
+    p_mac_intel_note: "ملف مضغوط فيه التطبيق، فكّه وافتحه",
     p_linux: "لينكس 64 بت",
-    p_linux_note: "ملف تنفيذي محمول، مضغوط",
+    p_linux_note: "ملف مضغوط للمجلد، فكّه وشغّل الملف داخله",
     p_checksums: "بصمات SHA-256",
     p_checksums_note: "لكل ملف في القائمة",
     fact_accounts: "حسابات تحتاج إلى إنشائها",
@@ -78,7 +78,7 @@
     how_title: "كيف يعمل",
     how_intro: "برنامج واحد على الحاسوب الذي فيه الملفات. يقدّم ذلك المجلد على الشبكة التي أنت عليها، وكل جهاز آخر يفتحه في متصفح.",
     how_step1_title: "شغّله حيث الملفات",
-    how_step1_body: "أول تشغيل يقول بصراحة إن المجلد الذي تختاره سيراه كل جهاز على الشبكة، ويعرض كلمة مرور هناك.",
+    how_step1_body: "على ويندوز شغّل المثبّت. على ماك ولينكس فكّ ضغط التنزيل ثم شغّل الملف الذي داخل المجلد. أول تشغيل يقول بصراحة إن المجلد الذي تختاره سيراه كل جهاز على الشبكة، ويعرض كلمة مرور هناك.",
     how_step2_title: "اختر مجلدًا واضغط بدء المشاركة",
     how_step2_body: "ذلك المجلد وكل ما داخله يصبح المشاركة. ولا شيء خارجه يمكن فتحه، أيًّا كان ما يطلبه الزائر.",
     how_step3_title: "افتح العنوان على الجهاز الآخر",
@@ -255,27 +255,27 @@
     "win-x64": {
       label: "Windows 64-bit",
       asset: "naqlink-windows-x64-setup.exe",
-      note: "Installer, per user"
+      note: "Installer, run it and follow the steps"
     },
     "win-arm64": {
       label: "Windows on ARM",
-      asset: "naqlink-windows-arm64-portable.zip",
-      note: "Zip, portable"
+      asset: "naqlink-windows-arm64-setup.exe",
+      note: "Installer, run it and follow the steps"
     },
     "mac-arm": {
       label: "macOS, Apple Silicon",
       asset: "naqlink-mac-apple-silicon.zip",
-      note: "M1 and later, zip"
+      note: "Zip with the app inside, unzip and open it"
     },
     "mac-intel": {
       label: "macOS, Intel",
       asset: "naqlink-mac-intel.zip",
-      note: "Intel Macs, zip"
+      note: "Zip with the app inside, unzip and open it"
     },
     "linux-x64": {
       label: "Linux 64-bit",
       asset: "naqlink-linux-x64.zip",
-      note: "Portable executable, zip"
+      note: "Zip of the folder, unzip and run the file inside"
     }
   };
 
@@ -286,6 +286,66 @@
     "mac-intel": "checksums-macos-intel.txt",
     "linux-x64": "checksums-linux.txt"
   };
+
+  /* Asset names change between builds, so match on the platform and the
+     architecture in the file name instead of one exact string. Each entry is a
+     list of token groups; every group has to match somewhere in the name. */
+  var SYSTEM_TOKENS = {
+    "win-x64": [["windows", "win"], ["x64", "amd64"]],
+    "win-arm64": [["windows", "win"], ["arm64", "aarch64"]],
+    "mac-arm": [["mac"], ["apple", "arm64", "aarch64", "silicon"]],
+    "mac-intel": [["mac"], ["intel", "x86_64", "amd64"]],
+    "linux-x64": [["linux"], ["x64", "amd64", "x86_64"]]
+  };
+
+  var PACKAGE_EXT = /\.(zip|exe|dmg|tar\.gz|tgz)$/i;
+
+  function findForSystem(system) {
+    var groups = SYSTEM_TOKENS[system];
+    if (!groups || !state.release || !state.release.assets) {
+      return null;
+    }
+    var best = null;
+    each(state.release.assets, function (asset) {
+      var name = String(asset.name || "").toLowerCase();
+      if (name.indexOf("checksums") === 0 || !PACKAGE_EXT.test(name)) {
+        return;
+      }
+      if (system === "mac-arm" && name.indexOf("intel") > -1) {
+        return;
+      }
+      if (system === "mac-intel" && (name.indexOf("silicon") > -1 || /arm/.test(name))) {
+        return;
+      }
+      if ((system === "win-x64" || system === "linux-x64") && /arm/.test(name)) {
+        return;
+      }
+      for (var g = 0; g < groups.length; g += 1) {
+        var hit = false;
+        for (var k = 0; k < groups[g].length; k += 1) {
+          if (name.indexOf(groups[g][k]) > -1) {
+            hit = true;
+            break;
+          }
+        }
+        if (!hit) {
+          return;
+        }
+      }
+      /* Windows ships installers, macOS and Linux ship a zip of the folder. */
+      var wantsInstaller = system === "win-x64" || system === "win-arm64";
+      var rank = 1;
+      if (/\.exe$/i.test(name)) {
+        rank = wantsInstaller ? 3 : 1;
+      } else if (/zip|dmg|tar\.gz|tgz$/.test(name)) {
+        rank = wantsInstaller ? 1 : 3;
+      }
+      if (!best || rank > best.rank) {
+        best = { asset: asset, rank: rank };
+      }
+    });
+    return best ? best.asset : null;
+  }
 
   var SYS_KEYS = {
     "win-x64": { name: "p_win_x64", note: "p_win_x64_note" },
@@ -444,6 +504,25 @@
     line.textContent = text;
   }
 
+  /* Older markup names an exact file; map it back to a platform so the
+     lookup still works when the release renames its assets. */
+  function assetSystem(name) {
+    var n = String(name || "").toLowerCase();
+    if (n.indexOf("checksums") > -1) {
+      return null;
+    }
+    if (n.indexOf("win") > -1) {
+      return n.indexOf("arm") > -1 ? "win-arm64" : "win-x64";
+    }
+    if (n.indexOf("mac") > -1) {
+      return n.indexOf("intel") > -1 ? "mac-intel" : "mac-arm";
+    }
+    if (n.indexOf("linux") > -1) {
+      return "linux-x64";
+    }
+    return null;
+  }
+
   function fillLinks() {
     var missing = t("missing_note") || "";
 
@@ -463,7 +542,7 @@
           }
         }
       } else {
-        asset = findAsset(name);
+        asset = findForSystem(assetSystem(name));
       }
 
       if (asset) {
@@ -489,7 +568,7 @@
     var href = RELEASES;
 
     if (system) {
-      var asset = findAsset(SYSTEMS[system].asset);
+      var asset = findForSystem(system);
       label = (t("download_for") || "Download for") + " " + systemLabel(system);
       if (asset) {
         href = asset.browser_download_url;
