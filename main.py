@@ -497,6 +497,15 @@ class NaqlinkApp(QMainWindow):
         self.status_label.setAccessibleName(tr("status_label_name"))
         outer.addWidget(self.status_label)
 
+        # The code belongs next to the address it encodes, so it is built here
+        # and not at the end of the layout: a widget with no parent is a window
+        # of its own, which is what this label used to become.
+        self.qr_code_label = QLabel()
+        self.qr_code_label.setFixedSize(200, 200)
+        self.qr_code_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.qr_code_label.setAccessibleName(tr("qr_code_placeholder"))
+        self.qr_code_label.hide()
+
         url_box = QGroupBox(tr("group_address"))
         url_row = QHBoxLayout(url_box)
         self.url_label = QLabel(tr("url_label"))
@@ -509,7 +518,10 @@ class NaqlinkApp(QMainWindow):
         url_row.addWidget(self.url_edit, 1)
         url_row.addWidget(self.copy_url_button)
         url_row.addWidget(self.open_page_button)
-        outer.addWidget(url_box)
+        address_row = QHBoxLayout()
+        address_row.addWidget(url_box, 1)
+        address_row.addWidget(self.qr_code_label)
+        outer.addLayout(address_row)
 
         self.alias_label = QLabel()
         self.alias_label.setWordWrap(True)
@@ -541,11 +553,6 @@ class NaqlinkApp(QMainWindow):
         log_layout.addWidget(self.log_display)
         outer.addWidget(log_box, 1)
 
-        self.qr_code_label = QLabel()
-        self.qr_code_label.setMinimumSize(180, 180)
-        self.qr_code_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.qr_code_label.setAccessibleName(tr("qr_code_placeholder"))
-        self.qr_code_label.hide()
 
     def setup_tray(self):
         if not QSystemTrayIcon.isSystemTrayAvailable():
