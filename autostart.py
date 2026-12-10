@@ -1,4 +1,4 @@
-"""Start localShare when the user logs in.
+"""Start naqlink when the user logs in.
 
 Windows uses the per-user Run key, Linux uses an XDG autostart entry. Both are
 per-user and reversible, and both are described in plain words in the settings
@@ -11,9 +11,9 @@ import shlex
 import sys
 from pathlib import Path
 
-APP_NAME = "localShare"
+APP_NAME = "naqlink"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
-DESKTOP_FILE = "localshare.desktop"
+DESKTOP_FILE = "naqlink.desktop"
 
 
 def launch_command(start_minimized: bool = True) -> list[str]:

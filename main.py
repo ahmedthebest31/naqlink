@@ -1,5 +1,5 @@
 # main.py
-"""localShare desktop window.
+"""naqlink desktop window.
 
 The window is built for a screen reader first: every control has a label tied
 to it, the status is announced as text, and everything the window does is also
@@ -9,6 +9,7 @@ on a menu or a tray entry, so nothing depends on seeing where something is.
 import io
 import json
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -51,7 +52,7 @@ from server_handler import ServerThread, check_bind_available
 
 # --- 1. Constants ---
 APP_VERSION = "1.0.0"
-GITHUB_REPO_URL = "https://github.com/ahmedthebest31/localShare"
+GITHUB_REPO_URL = "https://github.com/ahmedthebest31/naqlink"
 
 
 def get_app_version() -> str:
@@ -59,7 +60,7 @@ def get_app_version() -> str:
     try:
         import importlib.metadata
 
-        return importlib.metadata.version("localshare")
+        return importlib.metadata.version("naqlink")
     except Exception:
         return APP_VERSION
 
@@ -80,6 +81,24 @@ class PathProvider:
             return Path(sys.executable).parent
         return Path(__file__).resolve().parent
 
+    @staticmethod
+    def _migrate_legacy_data(data: Path) -> None:
+        """Copy settings from the pre-rename folder, once.
+
+        The data folder is named after the application, so renaming the app
+        left every existing config behind under the old name. Copy it across
+        on first run so nobody loses their share folder, password or settings.
+        """
+        if (data / "config.json").exists():
+            return
+        legacy = data.parent / LEGACY_APP_NAME
+        if not legacy.is_dir():
+            return
+        try:
+            shutil.copytree(legacy, data, dirs_exist_ok=True)
+        except OSError:
+            pass
+
     @classmethod
     def data_dir(cls) -> Path:
         if cls.is_frozen():
@@ -88,11 +107,13 @@ class PathProvider:
             )
             data = Path(base)
             data.mkdir(parents=True, exist_ok=True)
+            cls._migrate_legacy_data(data)
             return data
         return Path(__file__).resolve().parent
 
 
-QCoreApplication.setApplicationName("localShare")
+LEGACY_APP_NAME = "localShare"
+QCoreApplication.setApplicationName("naqlink")
 
 RESOURCE_DIR = PathProvider.resource_dir()
 DATA_DIR = PathProvider.data_dir()
@@ -328,7 +349,7 @@ class FirstRunDialog(QDialog):
 
 
 # --- 5. Main window ---
-class LocalShareApp(QMainWindow):
+class NaqlinkApp(QMainWindow):
     def __init__(self, config: AppConfig | None = None, parent=None):
         super().__init__(parent)
         global CURRENT_LANG
@@ -926,7 +947,7 @@ def main():
 
     app.setQuitOnLastWindowClosed(not config.close_to_tray)
     apply_layout_direction(app, config.language)
-    window = LocalShareApp(config)
+    window = NaqlinkApp(config)
 
     if start_hidden or (config.start_minimized and not smoke_test):
         if window.tray_icon is not None:

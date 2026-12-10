@@ -13,7 +13,7 @@ from pathlib import Path
 
 MAX_NAME_LENGTH = 180
 INVALID_NAME_CHARS = frozenset('/\\:*?"<>|')
-TEMP_DIR_NAME = ".localshare-tmp"
+TEMP_DIR_NAME = ".naqlink-tmp"
 WINDOWS_RESERVED = frozenset(
     {"con", "prn", "aux", "nul"}
     | {f"com{number}" for number in range(1, 10)}
@@ -269,7 +269,7 @@ def build_zip(root, relative: str = "", show_hidden: bool = False) -> Path:
 
     archive_name = (Path(relative).name or Path(root).name or "share") + ".zip"
     with tempfile.NamedTemporaryFile(
-        prefix="localshare-", suffix=".zip", delete=False, dir=str(temp_dir(root))
+        prefix="naqlink-", suffix=".zip", delete=False, dir=str(temp_dir(root))
     ) as handle:
         archive_path = Path(handle.name)
     try:

@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 
-CERT_FILE = "localshare-cert.pem"
-KEY_FILE = "localshare-key.pem"
-META_FILE = "localshare-cert.json"
+CERT_FILE = "naqlink-cert.pem"
+KEY_FILE = "naqlink-key.pem"
+META_FILE = "naqlink-cert.json"
 VALID_DAYS = 825
 RENEW_BEFORE_DAYS = 30
-COMMON_NAME = "localShare"
+COMMON_NAME = "naqlink"
 
 
 def certificate_hosts(hostnames) -> tuple[list[str], list[str]]:

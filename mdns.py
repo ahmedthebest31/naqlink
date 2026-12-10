@@ -11,7 +11,8 @@ import socket
 from pathlib import Path
 
 SERVICE_TYPE = "_http._tcp.local."
-ID_FILE = ".localshare-id"
+ID_FILE = ".naqlink-id"
+LEGACY_ID_FILE = ".localshare-id"
 
 
 def machine_label(data_dir) -> str:
@@ -20,7 +21,12 @@ def machine_label(data_dir) -> str:
     try:
         label = path.read_text(encoding="utf-8").strip()
     except OSError:
-        label = ""
+        # Installs that predate the rename keep the identity they already
+        # announced to the network; a new id would orphan their bookmarks.
+        try:
+            label = (Path(data_dir) / LEGACY_ID_FILE).read_text(encoding="utf-8").strip()
+        except OSError:
+            label = ""
     if not label or not label.isalnum() or len(label) < 6:
         label = secrets.token_hex(4)
         try:
@@ -33,7 +39,7 @@ def machine_label(data_dir) -> str:
 
 def service_hostname(data_dir) -> str:
     """The mDNS host name, without the trailing dot."""
-    return f"localshare-{machine_label(data_dir)}.local"
+    return f"naqlink-{machine_label(data_dir)}.local"
 
 
 def zeroconf_available() -> bool:
@@ -75,7 +81,7 @@ class MdnsAdvertiser:
             self._zeroconf = Zeroconf(ip_version=IPVersion.V4Only)
             self._info = ServiceInfo(
                 SERVICE_TYPE,
-                f"localShare on {self.hostname}.{SERVICE_TYPE}",
+                f"naqlink on {self.hostname}.{SERVICE_TYPE}",
                 addresses=[socket.inet_aton(self.address)],
                 port=self.port,
                 properties={"path": "/"},

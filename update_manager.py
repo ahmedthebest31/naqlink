@@ -40,9 +40,9 @@ from PySide6.QtWidgets import (
 )
 
 GITHUB_VERSION_URL = (
-    "https://raw.githubusercontent.com/ahmedthebest31/localShare/main/version.json"
+    "https://raw.githubusercontent.com/ahmedthebest31/naqlink/main/version.json"
 )
-RELEASE_PAGE_URL = "https://github.com/ahmedthebest31/localShare/releases/latest"
+RELEASE_PAGE_URL = "https://github.com/ahmedthebest31/naqlink/releases/latest"
 
 # Only these hosts may serve an update. GitHub's release assets redirect to its
 # object storage, so those hosts are allowed for the redirect and no other.
@@ -57,7 +57,7 @@ ALLOWED_DOWNLOAD_HOSTS = frozenset(
 )
 CHECKSUMS_FILENAME = "checksums-windows.txt"
 MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
-USER_AGENT = "localShare-updater"
+USER_AGENT = "naqlink-updater"
 VERSION_PATTERN = re.compile(r"^\d+(\.\d+)*$")
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 PE_MAGIC = b"MZ"
@@ -325,7 +325,7 @@ class Updater:
         """Download, sanity check and checksum the installer. Nothing runs here."""
         dest_dir = Path(dest_dir or tempfile.gettempdir())
         dest_dir.mkdir(parents=True, exist_ok=True)
-        filename = Path(release.url.split("?")[0]).name or "localShare_Setup.exe"
+        filename = Path(release.url.split("?")[0]).name or "naqlink_Setup.exe"
         target = dest_dir / filename
         partial = target.with_suffix(target.suffix + ".part")
 
@@ -597,7 +597,7 @@ class UpdateManager(QObject):
                 0,
                 self.parent_widget,
             )
-            self.progress_dialog.setWindowTitle(_tr(self.tr, "app_name", "localShare"))
+            self.progress_dialog.setWindowTitle(_tr(self.tr, "app_name", "naqlink"))
             self.progress_dialog.setCancelButton(None)
             self.progress_dialog.setModal(True)
             self.progress_dialog.show()
