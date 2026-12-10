@@ -1327,11 +1327,12 @@ HTML_TEMPLATE = """
                     uploadStatus.hidden = false;
                     announce('Uploading ' + total + ' file' + (total === 1 ? '' : 's') + '.');
 
-                    function report(extra) {
+                    function report(extra, inFlight) {
+                        var uploaded = sentBytes + (inFlight || 0);
                         var elapsed = (Date.now() - startedAt) / 1000;
-                        var speed = elapsed > 0 ? sentBytes / elapsed : 0;
-                        var remaining = speed > 0 ? (totalBytes - sentBytes) / speed : Infinity;
-                        uploadStatus.textContent = extra + ' ' + formatBytes(sentBytes) + ' of ' + formatBytes(totalBytes) +
+                        var speed = elapsed > 0 ? uploaded / elapsed : 0;
+                        var remaining = speed > 0 ? (totalBytes - uploaded) / speed : Infinity;
+                        uploadStatus.textContent = extra + ' ' + formatBytes(uploaded) + ' of ' + formatBytes(totalBytes) +
                             ' at ' + formatBytes(speed) + '/s, ' + formatDuration(remaining) + ' left.';
                     }
 
@@ -1353,7 +1354,7 @@ HTML_TEMPLATE = """
                         uploadStatus.textContent = 'Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name;
                         send(file, function (loaded) {
                             progress.value = Math.min(base + loaded, totalBytes);
-                            report('Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name + ',');
+                            report('Uploading ' + (index + 1) + ' of ' + total + ': ' + file.name + ',', loaded);
                         }).then(function () {
                             sentBytes = base + file.size;
                             progress.value = sentBytes;
