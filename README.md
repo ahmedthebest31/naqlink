@@ -103,19 +103,21 @@ The macOS builds are not signed, so macOS warns the first time. Clear the quaran
 
 The Linux build is produced on Ubuntu 22.04, so it runs on any distribution with **glibc 2.35 or newer** (Ubuntu 22.04+, Debian 12+, Fedora 36+, and their derivatives).
 
-Qt needs a few system libraries that are not installed on a minimal desktop or server image. On Debian/Ubuntu:
+Qt draws the window through its xcb platform plugin, and that plugin loads a set of system libraries the app does not bundle. Without them the window never appears and Qt prints `Could not load the Qt platform plugin "xcb"`. On Debian and Ubuntu:
 
 ```bash
-sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libdbus-1-3 \
+  libxcb-cursor0 libxcb-shape0 libxcb-icccm4 libxcb-keysyms1 libxcb-randr0 \
+  libxcb-render-util0 libxcb-image0 libxcb-xinerama0 libxcb-xkb1 libxcb-sync1 \
+  libxcb-util1 libx11-xcb1 libxcb-glx0
 ```
 
-On Fedora/RHEL:
+On Fedora and RHEL:
 
 ```bash
-sudo dnf install -y mesa-libGL libxkbcommon dbus-libs xcb-util-cursor
+sudo dnf install -y mesa-libGL libxkbcommon libxkbcommon-x11 dbus-libs libxcb \
+  xcb-util-wm xcb-util-keysyms xcb-util-image xcb-util-renderutil xcb-util-cursor libX11-xcb
 ```
-
-Without `libxcb-cursor0` (Qt 6.5+) the window never appears and Qt prints `Could not load the Qt platform plugin "xcb"`.
 
 ## 🚀 How to Use
 
