@@ -1,11 +1,12 @@
-#define MyAppName "localShare"
+#define MyAppName "naqlink"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Ahmed Samy Elkhouly"
 #define MyAppPublisherEmail "ahmedthebest31@gmail.com"
-#define MyAppURL "https://github.com/ahmedthebest31/localShare"
-#define MyAppExeName "localShare.exe"
+#define MyAppURL "https://github.com/ahmedthebest31/naqlink"
+#define MyAppExeName "naqlink.exe"
 
 [Setup]
+UsePreviousAppDir=yes
 AppId={{0DD2ED7A-E2A8-4E52-A10F-01E89B60D970}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -33,7 +34,7 @@ VersionInfoProductName={#MyAppName}
 VersionInfoCopyright=Copyright (c) 2026 Ahmed Samy Elkhouly
 
 OutputDir=output
-OutputBaseFilename=localShare_Setup
+OutputBaseFilename=naqlink_Setup
 SetupIconFile=assets\icon_64.ico
 SolidCompression=yes
 WizardStyle=modern dynamic

@@ -1,6 +1,6 @@
 # UTF-8
 #
-# Version info for the localShare Windows executable.
+# Version info for the naqlink Windows executable.
 # Generated for version 1.0.0.
 VSVersionInfo(
   ffi=FixedFileInfo(
@@ -20,12 +20,12 @@ VSVersionInfo(
           '040904B0',
           [
             StringStruct('CompanyName', 'Ahmed Samy'),
-            StringStruct('FileDescription', 'localShare - local file sharing over LAN'),
+            StringStruct('FileDescription', 'naqlink - local file sharing over LAN'),
             StringStruct('FileVersion', '1.0.0.0'),
-            StringStruct('InternalName', 'localShare'),
+            StringStruct('InternalName', 'naqlink'),
             StringStruct('LegalCopyright', 'Copyright (c) 2026 Ahmed Samy'),
-            StringStruct('OriginalFilename', 'localShare.exe'),
-            StringStruct('ProductName', 'localShare'),
+            StringStruct('OriginalFilename', 'naqlink.exe'),
+            StringStruct('ProductName', 'naqlink'),
             StringStruct('ProductVersion', '1.0.0.0')
           ]
         )

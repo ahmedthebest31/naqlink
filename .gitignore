@@ -31,8 +31,8 @@ MANIFEST
 #  before PyInstaller builds the exe, so as to inject date/other infos into it.
 *.manifest
 *.spec
-#  The localShare spec is tracked because the release workflow builds from it.
-!localShare.spec
+#  The naqlink spec is tracked because the release workflow builds from it.
+!naqlink.spec
 
 # Installer logs
 pip-log.txt
@@ -202,4 +202,4 @@ activity.log
 activity.log.1
 # Per-install identifier written on first run; committing it made every
 # clone start with the same ID.
-.localshare-id
+.naqlink-id
