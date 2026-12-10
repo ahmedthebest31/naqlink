@@ -30,7 +30,23 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["main", "server_handler", "update_manager", "web_template"]
+py-modules = [
+    "app_settings",
+    "autostart",
+    "main",
+    "mdns",
+    "network",
+    "security",
+    "server_handler",
+    "settings_dialog",
+    "storage",
+    "subtitles",
+    "tls",
+    "update_manager",
+    "watch_state",
+    "web_strings",
+    "web_template",
+]
 
 [tool.ruff.lint]
 ignore = ["BLE001"]
