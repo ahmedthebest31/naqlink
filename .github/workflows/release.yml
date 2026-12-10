@@ -78,57 +78,40 @@ jobs:
         run: uv run pyinstaller --noconfirm naqlink.spec
 
       - name: Install Inno Setup
-        if: matrix.arch == 'x64'
         run: choco install innosetup -y --no-progress
 
       - name: Build Setup Installer (Inno Setup)
-        if: matrix.arch == 'x64'
-        run: iscc naqlink_build.iss
+        run: iscc /DMyArch=${{ matrix.arch }} naqlink_build.iss
+
+      - name: Report the size of the build folder
+        shell: pwsh
+        run: |
+          $mb = [math]::Round(((Get-ChildItem -Recurse dist\naqlink | Measure-Object -Property Length -Sum).Sum / 1MB), 1)
+          Write-Host "build folder: $mb MB"
 
       - name: Smoke test the built program
         env:
           QT_QPA_PLATFORM: offscreen
         shell: pwsh
         run: |
-          $output = & dist\naqlink.exe --smoke-test 2>&1 | Out-String
+          $output = & dist\naqlink\naqlink.exe --smoke-test 2>&1 | Out-String
           Write-Host $output
           if ($output -notmatch "smoke-test: window shown") { exit 1 }
 
-      - name: Assemble Windows Portable
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "Portable"
-          Copy-Item -Path "dist\naqlink.exe" -Destination "Portable\"
-          Compress-Archive -Path "Portable\*" -DestinationPath "naqlink-windows-${{ matrix.arch }}-portable.zip" -Force
 
       - name: Generate SHA256 Checksums
         shell: pwsh
         run: |
-          $lines = @()
-          if ("${{ matrix.arch }}" -eq "x64") {
-            $setupHash = (Get-FileHash output\naqlink-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
-            $lines += "$setupHash  naqlink-windows-x64-setup.exe"
-          }
-          $portHash = (Get-FileHash "naqlink-windows-${{ matrix.arch }}-portable.zip" -Algorithm SHA256).Hash.ToLower()
-          $lines += "$portHash  naqlink-windows-${{ matrix.arch }}-portable.zip"
-          $lines | Out-File "checksums-windows-${{ matrix.arch }}.txt" -Encoding ascii
+          $setup = "naqlink-windows-${{ matrix.arch }}-setup.exe"
+          $hash = (Get-FileHash "output\$setup" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $setup" | Out-File "checksums-windows-${{ matrix.arch }}.txt" -Encoding ascii
 
-      - name: Upload the x64 assets to the release
-        if: matrix.arch == 'x64'
+      - name: Upload the Windows assets to the release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            output/naqlink-windows-x64-setup.exe
-            naqlink-windows-x64-portable.zip
-            checksums-windows-x64.txt
-
-      - name: Upload the arm64 assets to the release
-        if: matrix.arch == 'arm64'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            naqlink-windows-arm64-portable.zip
-            checksums-windows-arm64.txt
+            output/naqlink-windows-${{ matrix.arch }}-setup.exe
+            checksums-windows-${{ matrix.arch }}.txt
 
   build-linux:
     needs: prepare
@@ -166,16 +149,18 @@ jobs:
 
       - name: Smoke test the artifact on a clean Ubuntu 22.04
         run: |
-          xvfb-run -a ./dist/naqlink --smoke-test | tee smoke.log
+          xvfb-run -a ./dist/naqlink/naqlink --smoke-test | tee smoke.log
           grep -q "smoke-test: window shown" smoke.log
 
       - name: Assemble Linux Portable
         shell: bash
         run: |
-          mkdir -p Portable
-          cp dist/naqlink Portable/
-          cd Portable
-          zip -r ../naqlink-linux-x64.zip .
+          cd dist
+          zip -r ../naqlink-linux-x64.zip naqlink
+
+      - name: Report the size of the build folder
+        shell: bash
+        run: du -sh dist/naqlink
 
       - name: Generate SHA256 Checksum
         shell: bash
@@ -220,16 +205,19 @@ jobs:
       - name: Report the architecture that was built
         shell: bash
         run: |
-          file dist/naqlink
-          lipo -archs dist/naqlink || true
+          file dist/naqlink.app/Contents/MacOS/naqlink
+          lipo -archs dist/naqlink.app/Contents/MacOS/naqlink || true
 
       - name: Assemble macOS Portable
         shell: bash
         run: |
-          mkdir -p Portable
-          cp dist/naqlink Portable/
-          cd Portable
-          zip -r ../naqlink-mac-${{ matrix.arch }}.zip .
+          # The zip carries the .app, so the download opens as an application.
+          cd dist
+          zip -r -y ../naqlink-mac-${{ matrix.arch }}.zip naqlink.app
+
+      - name: Report the size of the build folder
+        shell: bash
+        run: du -sh dist/naqlink.app
 
       - name: Generate SHA256 Checksum
         shell: bash

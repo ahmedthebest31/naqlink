@@ -1,9 +1,14 @@
-#define MyAppName "naqlink"
+#define MyAppName "Naqlink"
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "Ahmed Samy Elkhouly"
 #define MyAppPublisherEmail "ahmedthebest31@gmail.com"
-#define MyAppURL "https://github.com/ahmedthebest31/naqlink"
+#define MyAppURL "https://ahmedthebest31.github.io/naqlink/"
+#define MyAppSourceURL "https://github.com/ahmedthebest31/naqlink"
 #define MyAppExeName "naqlink.exe"
+; Passed by the release workflow: x64 or arm64.
+#ifndef MyArch
+#define MyArch "x64"
+#endif
 
 [Setup]
 UsePreviousAppDir=yes
@@ -12,15 +17,16 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
-AppContact={#MyAppPublisherEmail}
 AppSupportURL={#MyAppURL}
+AppContact={#MyAppPublisherEmail}
 AppUpdatesURL={#MyAppURL}
+AppComments={#MyAppSourceURL}
 
 DefaultDirName={localappdata}\{#MyAppName}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
+ArchitecturesAllowed={#MyArch}
+ArchitecturesInstallIn64BitMode={#MyArch}
 
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -34,10 +40,11 @@ VersionInfoProductName={#MyAppName}
 VersionInfoCopyright=Copyright (c) 2026 Ahmed Samy Elkhouly
 
 OutputDir=output
-OutputBaseFilename=naqlink-windows-x64-setup
+OutputBaseFilename=naqlink-windows-{#MyArch}-setup
 SetupIconFile=assets\icon_64.ico
 SolidCompression=yes
 WizardStyle=modern dynamic
+LicenseFile=LICENSE
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -52,7 +59,8 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+; The build is a folder now, so the whole folder is installed, not one file.
+Source: "dist\naqlink\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

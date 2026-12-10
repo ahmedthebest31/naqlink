@@ -86,18 +86,19 @@ A video plays in the browser, with the way back to the folder and the way to dow
 Grab the latest release from the [Releases page](https://github.com/ahmedthebest31/naqlink/releases):
 
 - 🪟 **Windows x64 Installer** (`naqlink-windows-x64-setup.exe`), Inno Setup installer, installs per user into `%LOCALAPPDATA%\naqlink`.
-- 📦 **Windows x64 Portable** (`naqlink-windows-x64-portable.zip`), self-contained executable, no installation required.
-- 🪟 **Windows on ARM** (`naqlink-windows-arm64-portable.zip`), the same program built natively for ARM64 Windows, portable only.
-- 🐧 **Linux x64** (`naqlink-linux-x64.zip`), self-contained portable executable.
-- 🍎 **macOS Apple Silicon** (`naqlink-mac-apple-silicon.zip`), for M-series Macs.
-- 🍎 **macOS Intel** (`naqlink-mac-intel.zip`), for Intel Macs.
+- 🪟 **Windows on ARM Installer** (`naqlink-windows-arm64-setup.exe`), the same installer built for ARM64 Windows.
+- 🐧 **Linux x64** (`naqlink-linux-x64.zip`), a folder holding the `naqlink` executable and the files it needs.
+- 🍎 **macOS Apple Silicon** (`naqlink-mac-apple-silicon.zip`), `naqlink.app` for M-series Macs.
+- 🍎 **macOS Intel** (`naqlink-mac-intel.zip`), `naqlink.app` for Intel Macs.
 - ✅ **checksums-*.txt**: SHA256 checksums for verifying every asset.
+
+Windows ships as an installer for each architecture. Linux and macOS ship as a folder in a zip, not a single file: unzip it, keep the folder together, and run the program inside it. On macOS open `naqlink.app`. The executable needs the libraries beside it, so do not move it out on its own.
 
 ### 🍎 macOS first launch
 
-The macOS builds are not signed, so macOS warns the first time. Clear the quarantine flag before running it:
+The macOS builds are not signed, so macOS warns the first time. Clear the quarantine flag on the app before opening it:
 
-    xattr -dr com.apple.quarantine naqlink
+    xattr -dr com.apple.quarantine naqlink.app
 
 ## 🐧 Linux Requirements
 
