@@ -67,6 +67,18 @@ class WatchStore:
             )
             return latest
 
+    def get_for_device(self, key: str, device: str | None = None) -> dict | None:
+        """This device's position, or the most recent one from any device.
+
+        A video started on the television has to continue on the phone, so a
+        device that has never played the file reads the latest position anyone
+        saved instead of starting from the beginning.
+        """
+        entry = self.get(key, device)
+        if entry is None and device:
+            entry = self.get(key)
+        return entry
+
     def continue_watching(
         self, device: str | None = None, limit: int = 10
     ) -> list[dict]:

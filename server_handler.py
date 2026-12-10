@@ -1081,7 +1081,10 @@ def create_app(
     def api_media_state():
         key = request.args.get("key", "")
         device = request.args.get("device") or None
-        entry = watch_store.get(key, device) if key else None
+        # A device that has not played this file yet continues from the most
+        # recent position any other device saved, which is the whole point of
+        # starting a video on the television and finishing it on the phone.
+        entry = watch_store.get_for_device(key, device) if key else None
         return {
             "position": (entry or {}).get("position", 0),
             "updated": (entry or {}).get("updated", 0),
