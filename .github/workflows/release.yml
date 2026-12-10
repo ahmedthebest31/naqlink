@@ -51,8 +51,16 @@ jobs:
 
   build-windows:
     needs: prepare
-    name: Build Windows
-    runs-on: windows-latest
+    name: Build Windows (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -70,9 +78,11 @@ jobs:
         run: uv run pyinstaller --noconfirm naqlink.spec
 
       - name: Install Inno Setup
+        if: matrix.arch == 'x64'
         run: choco install innosetup -y --no-progress
 
       - name: Build Setup Installer (Inno Setup)
+        if: matrix.arch == 'x64'
         run: iscc naqlink_build.iss
 
       - name: Smoke test the built program
@@ -89,23 +99,36 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "Portable"
           Copy-Item -Path "dist\naqlink.exe" -Destination "Portable\"
-          Compress-Archive -Path "Portable\*" -DestinationPath "naqlink-win-x64-Portable.zip" -Force
+          Compress-Archive -Path "Portable\*" -DestinationPath "naqlink-windows-${{ matrix.arch }}-portable.zip" -Force
 
       - name: Generate SHA256 Checksums
         shell: pwsh
         run: |
-          $setupHash = (Get-FileHash output\naqlink_Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$setupHash  naqlink_Setup.exe" | Out-File checksums-windows.txt -Encoding ascii
-          $portHash = (Get-FileHash naqlink-win-x64-Portable.zip -Algorithm SHA256).Hash.ToLower()
-          "$portHash  naqlink-win-x64-Portable.zip" | Out-File checksums-windows.txt -Encoding ascii -Append
+          $lines = @()
+          if ("${{ matrix.arch }}" -eq "x64") {
+            $setupHash = (Get-FileHash output\naqlink-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
+            $lines += "$setupHash  naqlink-windows-x64-setup.exe"
+          }
+          $portHash = (Get-FileHash "naqlink-windows-${{ matrix.arch }}-portable.zip" -Algorithm SHA256).Hash.ToLower()
+          $lines += "$portHash  naqlink-windows-${{ matrix.arch }}-portable.zip"
+          $lines | Out-File "checksums-windows-${{ matrix.arch }}.txt" -Encoding ascii
 
-      - name: Upload to Release
+      - name: Upload the x64 assets to the release
+        if: matrix.arch == 'x64'
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            output/naqlink_Setup.exe
-            naqlink-win-x64-Portable.zip
-            checksums-windows.txt
+            output/naqlink-windows-x64-setup.exe
+            naqlink-windows-x64-portable.zip
+            checksums-windows-x64.txt
+
+      - name: Upload the arm64 assets to the release
+        if: matrix.arch == 'arm64'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            naqlink-windows-arm64-portable.zip
+            checksums-windows-arm64.txt
 
   build-linux:
     needs: prepare
@@ -162,8 +185,16 @@ jobs:
 
   build-macos:
     needs: prepare
-    name: Build macOS
-    runs-on: macos-latest
+    name: Build macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: apple-silicon
+            os: macos-15
+          - arch: intel
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -180,25 +211,31 @@ jobs:
       - name: Build macOS Executable
         run: uv run pyinstaller --noconfirm naqlink.spec
 
+      - name: Report the architecture that was built
+        shell: bash
+        run: |
+          file dist/naqlink
+          lipo -archs dist/naqlink || true
+
       - name: Assemble macOS Portable
         shell: bash
         run: |
           mkdir -p Portable
           cp dist/naqlink Portable/
           cd Portable
-          zip -r ../naqlink-mac-x64.zip .
+          zip -r ../naqlink-mac-${{ matrix.arch }}.zip .
 
       - name: Generate SHA256 Checksum
         shell: bash
         run: |
-          shasum -a 256 naqlink-mac-x64.zip > checksums-macos.txt
+          shasum -a 256 naqlink-mac-${{ matrix.arch }}.zip > checksums-macos-${{ matrix.arch }}.txt
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            naqlink-mac-x64.zip
-            checksums-macos.txt
+            naqlink-mac-${{ matrix.arch }}.zip
+            checksums-macos-${{ matrix.arch }}.txt
 
   publish-manifest:
     # Every installed copy reads version.json from main, so it has to name the

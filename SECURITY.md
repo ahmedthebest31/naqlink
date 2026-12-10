@@ -8,11 +8,11 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in localShare, please report it
+If you discover a security vulnerability in naqlink, please report it
 privately before opening a public issue.
 
 - Email: ahmedthebest31@gmail.com
-- Subject: `[security] localShare: <short description>`
+- Subject: `[security] naqlink: <short description>`
 
 Include:
 - A clear description of the issue
@@ -26,7 +26,7 @@ disclose the issue publicly until a fix has been released.
 
 ## Security Notes
 
-localShare binds a web server to `0.0.0.0` on the chosen port and shares the
+naqlink binds a web server to `0.0.0.0` on the chosen port and shares the
 selected folder with any device on the local network. Treat the shared folder
 as publicly readable by anyone on that network unless password protection is
 enabled. Do not share folders containing secrets or sensitive data.

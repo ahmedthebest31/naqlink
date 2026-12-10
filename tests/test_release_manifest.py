@@ -9,16 +9,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import update_version_manifest as manifest_tool
 
-INSTALLER_URL = "https://github.com/ahmedthebest31/localShare/releases/download/v1.0.0/localShare_Setup.exe"
+INSTALLER_URL = "https://github.com/ahmedthebest31/naqlink/releases/download/v1.0.0/naqlink-windows-x64-setup.exe"
 
 
 def assets(**overrides):
     base = [
-        {"name": "localShare_Setup.exe", "browser_download_url": INSTALLER_URL},
+        {"name": "naqlink-windows-x64-setup.exe", "browser_download_url": INSTALLER_URL},
         {
-            "name": "checksums-windows.txt",
+            "name": "checksums-windows-x64.txt",
             "browser_download_url": INSTALLER_URL.replace(
-                "localShare_Setup.exe", "checksums-windows.txt"
+                "naqlink-windows-x64-setup.exe", "checksums-windows-x64.txt"
             ),
         },
     ]
@@ -92,7 +92,7 @@ def test_an_installer_url_off_github_is_refused(tmp_path):
     code, output = run(
         tmp_path,
         asset_list=assets(
-            **{"localShare_Setup.exe": "https://evil.example.com/localShare_Setup.exe"}
+            **{"naqlink-windows-x64-setup.exe": "https://evil.example.com/naqlink-windows-x64-setup.exe"}
         ),
     )
     assert code == 2
@@ -103,7 +103,7 @@ def test_an_installer_url_on_plain_http_is_refused(tmp_path):
     code, output = run(
         tmp_path,
         asset_list=assets(
-            **{"localShare_Setup.exe": INSTALLER_URL.replace("https://", "http://")}
+            **{"naqlink-windows-x64-setup.exe": INSTALLER_URL.replace("https://", "http://")}
         ),
     )
     assert code == 2
@@ -115,7 +115,7 @@ def test_empty_notes_get_a_readable_fallback(tmp_path):
     assert code == 0
     assert (
         json.loads(output.read_text(encoding="utf-8"))["whats_new"]
-        == "localShare 1.0.0."
+        == "naqlink 1.0.0."
     )
 
 

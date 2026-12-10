@@ -491,7 +491,7 @@ def test_upload_is_written_atomically(tmp_share):
     data = {"filetoupload": (io.BytesIO(b"x" * 5000), "big.bin")}
     client.post("/", data=data, content_type="multipart/form-data")
     leftovers = [
-        name for name in os.listdir(os.path.join(tmp_share, ".localshare-tmp"))
+        name for name in os.listdir(os.path.join(tmp_share, ".naqlink-tmp"))
     ]
     assert leftovers == []
     assert os.path.getsize(os.path.join(tmp_share, "big.bin")) == 5000
@@ -568,7 +568,7 @@ def test_chunked_upload_abort_removes_the_part_file(tmp_share):
     init = client.post("/api/upload/init", json={"name": "a.bin", "size": 10})
     upload_id = init.get_json()["upload_id"]
     client.post("/api/upload/abort", json={"upload_id": upload_id})
-    parts = os.listdir(os.path.join(tmp_share, ".localshare-tmp", "uploads"))
+    parts = os.listdir(os.path.join(tmp_share, ".naqlink-tmp", "uploads"))
     assert parts == []
 
 
@@ -687,7 +687,7 @@ def test_device_name_is_stored_in_a_cookie(tmp_share):
     resp = client.post("/api/devices/name", json={"name": "  Ahmed's   phone "})
     assert resp.status_code == 200
     assert resp.get_json()["name"] == "Ahmed's phone"
-    assert "localshare_device" in resp.headers.get("Set-Cookie", "")
+    assert "naqlink_device" in resp.headers.get("Set-Cookie", "")
 
 
 def test_device_list_shows_a_named_device(tmp_share):
@@ -782,7 +782,7 @@ def test_guest_link_expires(tmp_share):
     code = created["code"]
     assert client.get(f"/g/{code}").status_code == 200
     # age the link past its expiry
-    app.extensions["localshare_guest_links"][code]["expires"] = 0
+    app.extensions["naqlink_guest_links"][code]["expires"] = 0
     assert client.get(f"/g/{code}").status_code == 404
     assert client.get(f"/g/{code}/file").status_code == 404
 

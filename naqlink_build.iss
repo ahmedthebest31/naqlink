@@ -34,7 +34,7 @@ VersionInfoProductName={#MyAppName}
 VersionInfoCopyright=Copyright (c) 2026 Ahmed Samy Elkhouly
 
 OutputDir=output
-OutputBaseFilename=naqlink_Setup
+OutputBaseFilename=naqlink-windows-x64-setup
 SetupIconFile=assets\icon_64.ico
 SolidCompression=yes
 WizardStyle=modern dynamic

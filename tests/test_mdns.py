@@ -14,7 +14,7 @@ def test_label_is_stable_and_short(tmp_path):
 
 def test_hostname_uses_the_label(tmp_path):
     label = machine_label(tmp_path)
-    assert service_hostname(tmp_path) == f"localshare-{label}.local"
+    assert service_hostname(tmp_path) == f"naqlink-{label}.local"
 
 
 def test_unavailable_when_the_package_is_missing(monkeypatch):
@@ -24,9 +24,9 @@ def test_unavailable_when_the_package_is_missing(monkeypatch):
 
 def test_advertiser_returns_none_without_zeroconf(monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "zeroconf", None)
-    advertiser = MdnsAdvertiser("localshare-test.local", 8000, "192.168.1.5")
+    advertiser = MdnsAdvertiser("naqlink-test.local", 8000, "192.168.1.5")
     assert advertiser.start() is None
-    assert advertiser.url == "http://localshare-test.local:8000"
+    assert advertiser.url == "http://naqlink-test.local:8000"
 
 
 def test_advertiser_registers_and_stops(monkeypatch):
@@ -62,10 +62,10 @@ def test_advertiser_registers_and_stops(monkeypatch):
     )
     monkeypatch.setitem(__import__("sys").modules, "zeroconf", fake)
 
-    advertiser = MdnsAdvertiser("localshare-test.local", 8000, "192.168.1.5")
-    assert advertiser.start() == "http://localshare-test.local:8000"
+    advertiser = MdnsAdvertiser("naqlink-test.local", 8000, "192.168.1.5")
+    assert advertiser.start() == "http://naqlink-test.local:8000"
     assert calls["registered"].port == 8000
-    assert calls["registered"].server == "localshare-test.local."
+    assert calls["registered"].server == "naqlink-test.local."
     advertiser.stop()
     assert calls["closed"] is True
     assert mdns.SERVICE_TYPE in calls["registered"].type

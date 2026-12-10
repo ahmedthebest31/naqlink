@@ -24,11 +24,11 @@ from update_manager import (
 MANIFEST = {
     "version": "2.0.0",
     "direct_download_url": (
-        "https://github.com/ahmedthebest31/localShare/releases/download/v2.0.0/localShare_Setup.exe"
+        "https://github.com/ahmedthebest31/naqlink/releases/download/v2.0.0/naqlink_Setup.exe"
     ),
     "whats_new": "Faster uploads and Arabic.",
 }
-INSTALLER_NAME = "localShare_Setup.exe"
+INSTALLER_NAME = "naqlink_Setup.exe"
 
 
 def fake_installer_bytes(payload: bytes = b"fake installer body") -> bytes:
@@ -137,7 +137,7 @@ def test_github_release_urls_are_allowed():
 
 def test_a_non_github_host_is_refused():
     allowed, reason = is_allowed_download_url(
-        "https://evil.example.com/localShare_Setup.exe"
+        "https://evil.example.com/naqlink_Setup.exe"
     )
     assert allowed is False
     assert "not GitHub" in reason
@@ -151,7 +151,7 @@ def test_a_non_github_host_is_refused():
 
 def test_plain_http_is_refused():
     allowed, reason = is_allowed_download_url(
-        "http://github.com/ahmedthebest31/localShare/releases/download/v2.0.0/localShare_Setup.exe"
+        "http://github.com/ahmedthebest31/naqlink/releases/download/v2.0.0/naqlink_Setup.exe"
     )
     assert allowed is False
     assert reason == "not https"
@@ -164,7 +164,7 @@ def test_a_lookalike_host_is_refused():
 
 def test_checksums_url_is_a_sibling_of_the_installer():
     assert checksums_url_for(MANIFEST["direct_download_url"]).endswith(
-        "/releases/download/v2.0.0/checksums-windows.txt"
+        "/releases/download/v2.0.0/checksums-windows-x64.txt"
     )
 
 
@@ -385,7 +385,7 @@ def test_a_file_that_is_not_a_windows_program_is_refused(tmp_path):
 def test_a_redirect_off_github_is_refused(tmp_path):
     routes = release_routes()
     routes[MANIFEST["direct_download_url"]] = FakeResponse(
-        "https://evil.example.com/localShare_Setup.exe",
+        "https://evil.example.com/naqlink_Setup.exe",
         body=fake_installer_bytes(),
         history=[FakeResponse(MANIFEST["direct_download_url"])],
     )

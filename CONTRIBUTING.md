@@ -1,4 +1,4 @@
-# Contributing to localShare
+# Contributing to naqlink
 
 Thank you for considering a contribution.
 

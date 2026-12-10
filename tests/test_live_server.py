@@ -47,7 +47,7 @@ def live(tmp_path):
 def test_server_hides_its_banner(live):
     response = requests.get(live.base_url + "/", timeout=5)
     assert response.status_code == 200
-    assert response.headers["Server"] == "localShare"
+    assert response.headers["Server"] == "naqlink"
 
 
 def test_server_sends_security_headers(live):
@@ -241,7 +241,7 @@ def test_manifest_is_served_and_links_the_page(tmp_path):
         assert manifest.status_code == 200
         assert manifest.headers["Content-Type"].startswith("application/manifest+json")
         payload = manifest.json()
-        assert payload["name"] == "localShare"
+        assert payload["name"] == "naqlink"
         assert payload["start_url"] == "/"
         assert payload["icons"][0]["type"] == "image/svg+xml"
     finally:

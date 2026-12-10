@@ -82,6 +82,6 @@ def test_windows_uses_the_run_key(monkeypatch):
     monkeypatch.setitem(sys.modules, "winreg", fake)
 
     assert autostart.enable(True, platform_name="win32") is True
-    assert store["localShare"].endswith("--minimized")
+    assert store["naqlink"].endswith("--minimized")
     assert autostart.is_enabled("win32") is True
     assert autostart.disable("win32") is True

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to localShare are documented here.
+All notable changes to naqlink are documented here.
 
 ## [Unreleased]
 

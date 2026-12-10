@@ -19,8 +19,8 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-INSTALLER_NAME = "naqlink_Setup.exe"
-CHECKSUMS_NAME = "checksums-windows.txt"
+INSTALLER_NAME = "naqlink-windows-x64-setup.exe"
+CHECKSUMS_NAME = "checksums-windows-x64.txt"
 REQUIRED_ASSETS = (INSTALLER_NAME, CHECKSUMS_NAME)
 ALLOWED_HOSTS = frozenset({"github.com", "www.github.com"})
 VERSION_PATTERN = re.compile(r"^\d+(\.\d+)*$")

@@ -55,7 +55,7 @@ ALLOWED_DOWNLOAD_HOSTS = frozenset(
         "release-assets.githubusercontent.com",
     }
 )
-CHECKSUMS_FILENAME = "checksums-windows.txt"
+CHECKSUMS_FILENAME = "checksums-windows-x64.txt"
 MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
 USER_AGENT = "naqlink-updater"
 VERSION_PATTERN = re.compile(r"^\d+(\.\d+)*$")
@@ -325,7 +325,7 @@ class Updater:
         """Download, sanity check and checksum the installer. Nothing runs here."""
         dest_dir = Path(dest_dir or tempfile.gettempdir())
         dest_dir.mkdir(parents=True, exist_ok=True)
-        filename = Path(release.url.split("?")[0]).name or "naqlink_Setup.exe"
+        filename = Path(release.url.split("?")[0]).name or "naqlink-windows-x64-setup.exe"
         target = dest_dir / filename
         partial = target.with_suffix(target.suffix + ".part")
 

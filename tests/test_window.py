@@ -11,7 +11,7 @@ from server_handler import DeviceRegistry
 def window(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(main, "CONFIG_FILE", str(tmp_path / "config.json"))
     config = AppConfig(share_folder=str(tmp_path), first_run_done=True)
-    window = main.LocalShareApp(config)
+    window = main.NaqlinkApp(config)
     yield window
     window.stop_server()
     if window.server_thread is not None:
@@ -74,7 +74,7 @@ def test_starting_without_a_folder_is_refused(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(
         main.QMessageBox, "warning", lambda *args, **kwargs: warned.append(args)
     )
-    window = main.LocalShareApp(AppConfig(first_run_done=True))
+    window = main.NaqlinkApp(AppConfig(first_run_done=True))
     window.start_server()
     assert warned
     window.deleteLater()
@@ -115,7 +115,7 @@ def test_devices_reach_the_settings_dialog(window, tmp_path):
 
 def test_closing_keeps_the_share_when_asked(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(main, "CONFIG_FILE", str(tmp_path / "config.json"))
-    window = main.LocalShareApp(
+    window = main.NaqlinkApp(
         AppConfig(share_folder=str(tmp_path), close_to_tray=True)
     )
     if window.tray_icon is None:
@@ -221,7 +221,7 @@ def test_a_busy_port_offers_the_next_free_one(qapp, tmp_path, monkeypatch):
                 QMessageBox.StandardButton.No,
             )[1],
         )
-        window = main.LocalShareApp(
+        window = main.NaqlinkApp(
             AppConfig(
                 share_folder=str(tmp_path),
                 port=taken,
