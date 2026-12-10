@@ -437,17 +437,65 @@ HTML_TEMPLATE = """
             grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
             gap: 0.75rem;
         }
-        .file-list.grid-view .file-item { margin: 0; }
+        /* A grid tile is narrow, so the tile stacks: the icon and the name on
+           top, the row actions on their own line under them. Leaving the tile
+           as a row put the action buttons beside the name in a 150px column,
+           which squeezed the name to one character per line and pushed the
+           buttons out over the neighbouring tile. */
+        .file-list.grid-view .file-item {
+            margin: 0;
+            flex-direction: column;
+            align-items: stretch;
+            min-width: 0;
+            /* The tile itself is the card, so the actions sit inside its border
+               instead of hanging under it. */
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: var(--surface-alt);
+            padding-bottom: 0.5rem;
+        }
+        .file-list.grid-view .file-item:hover { border-color: var(--border-strong); }
+        .file-list.grid-view .file-item:focus-within { border-color: var(--border-strong); }
         .file-list.grid-view .file-link {
             flex-direction: column;
             text-align: center;
             justify-content: center;
             min-height: 132px;
-            padding: 1rem 0.625rem;
+            padding: 1rem 0.625rem 0.5rem;
             gap: 0.5rem;
+            width: 100%;
+            min-width: 0;
+            border: none;
+            border-radius: 0;
+            background: transparent;
+            word-break: normal;
+            overflow-wrap: anywhere;
+        }
+        .file-list.grid-view .file-link:hover {
+            border: none;
+            background: transparent;
+            color: var(--link-hover);
         }
         .file-list.grid-view .icon { width: 56px; height: 56px; font-size: 1.75rem; border-radius: 12px; }
-        .file-list.grid-view .file-name { word-break: break-all; }
+        .file-list.grid-view .file-name {
+            max-width: 100%;
+            word-break: normal;
+            overflow-wrap: anywhere;
+        }
+        .file-list.grid-view .row-actions {
+            justify-content: center;
+            flex-wrap: nowrap;
+            min-width: 0;
+            padding-inline: 0.375rem;
+        }
+        /* The buttons share the tile width instead of wrapping onto a second
+           line, so every tile in a row keeps the same height. */
+        .file-list.grid-view .row-actions .btn-icon {
+            flex: 1 1 0;
+            width: auto;
+            min-width: 0;
+            max-width: 44px;
+        }
         .file-list.grid-view .file-download,
         .file-list.grid-view .file-meta { display: none; }
         .empty {
@@ -578,8 +626,6 @@ HTML_TEMPLATE = """
                 white-space: normal;
             }
             .file-list:not(.grid-view) .row-actions { justify-content: flex-end; }
-            .file-list.grid-view .file-item { flex-direction: column; }
-            .file-list.grid-view .row-actions { justify-content: center; }
             /* One more header control than the row can hold at this width, so the
                actions drop under the brand instead of pushing the page sideways. */
             .app-header-inner { flex-wrap: wrap; row-gap: 0.5rem; }
