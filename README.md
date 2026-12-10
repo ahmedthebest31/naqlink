@@ -66,7 +66,7 @@ A video plays in the browser, with the way back to the folder and the way to dow
 
 - 📡 **No Receiver App Required**: any device with a browser downloads or uploads files directly.
 - 🔀 **Two-Way Transfer**: download from the PC and upload to the PC, with drag and drop, a size cap, a free-space check, and resumable chunked uploads that show speed and time left.
-- 🎬 **Video and Audio in the Browser**: a player page that remembers where each device stopped, a **Continue watching** list, subtitle conversion (`.srt` to WebVTT), and a plain download link for browsers that cannot play the file.
+- 🎬 **Video and Audio in the Browser**: a player page that remembers where each device stopped and carries on where another device stopped, a **Continue watching** list, subtitle conversion (`.srt` to WebVTT), and a plain download link for browsers that cannot play the file.
 - 📺 **Television Mode**: larger rows and buttons, thick focus rings and arrow-key movement for a remote control, switched on by the TV mode button or by adding `?tv=1` to the address.
 - 🔐 **Password Protection**: a login page with a scrypt hash, a per-client lockout after repeated wrong passwords, and a saved password so it survives a restart.
 - 📏 **Upload Size Limit**: cap uploads from 1 MB to 100 GB.
