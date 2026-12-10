@@ -34,11 +34,11 @@ jobs:
 
           version = sys.argv[1]
           project = re.search(r'^version\s*=\s*"([^"]+)"', Path("pyproject.toml").read_text(), re.M)
-          installer = re.search(r'#define MyAppVersion\s+"([^"]+)"', Path("localShare_build.iss").read_text())
+          installer = re.search(r'#define MyAppVersion\s+"([^"]+)"', Path("naqlink_build.iss").read_text())
           manifest = json.loads(Path("version.json").read_text())
           found = {
               "pyproject.toml": project.group(1) if project else "missing",
-              "localShare_build.iss": installer.group(1) if installer else "missing",
+              "naqlink_build.iss": installer.group(1) if installer else "missing",
               "version.json": manifest["version"],
           }
           print(f"tag={version} {found}")
@@ -67,20 +67,20 @@ jobs:
         run: uv sync --extra mdns
 
       - name: Build Windows Executable
-        run: uv run pyinstaller --noconfirm localShare.spec
+        run: uv run pyinstaller --noconfirm naqlink.spec
 
       - name: Install Inno Setup
         run: choco install innosetup -y --no-progress
 
       - name: Build Setup Installer (Inno Setup)
-        run: iscc localShare_build.iss
+        run: iscc naqlink_build.iss
 
       - name: Smoke test the built program
         env:
           QT_QPA_PLATFORM: offscreen
         shell: pwsh
         run: |
-          $output = & dist\localShare.exe --smoke-test 2>&1 | Out-String
+          $output = & dist\naqlink.exe --smoke-test 2>&1 | Out-String
           Write-Host $output
           if ($output -notmatch "smoke-test: window shown") { exit 1 }
 
@@ -88,23 +88,23 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "Portable"
-          Copy-Item -Path "dist\localShare.exe" -Destination "Portable\"
-          Compress-Archive -Path "Portable\*" -DestinationPath "localShare-win-x64-Portable.zip" -Force
+          Copy-Item -Path "dist\naqlink.exe" -Destination "Portable\"
+          Compress-Archive -Path "Portable\*" -DestinationPath "naqlink-win-x64-Portable.zip" -Force
 
       - name: Generate SHA256 Checksums
         shell: pwsh
         run: |
-          $setupHash = (Get-FileHash output\localShare_Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$setupHash  localShare_Setup.exe" | Out-File checksums-windows.txt -Encoding ascii
-          $portHash = (Get-FileHash localShare-win-x64-Portable.zip -Algorithm SHA256).Hash.ToLower()
-          "$portHash  localShare-win-x64-Portable.zip" | Out-File checksums-windows.txt -Encoding ascii -Append
+          $setupHash = (Get-FileHash output\naqlink_Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$setupHash  naqlink_Setup.exe" | Out-File checksums-windows.txt -Encoding ascii
+          $portHash = (Get-FileHash naqlink-win-x64-Portable.zip -Algorithm SHA256).Hash.ToLower()
+          "$portHash  naqlink-win-x64-Portable.zip" | Out-File checksums-windows.txt -Encoding ascii -Append
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            output/localShare_Setup.exe
-            localShare-win-x64-Portable.zip
+            output/naqlink_Setup.exe
+            naqlink-win-x64-Portable.zip
             checksums-windows.txt
 
   build-linux:
@@ -133,31 +133,31 @@ jobs:
         run: uv sync --extra mdns
 
       - name: Build Linux Executable
-        run: uv run pyinstaller --noconfirm localShare.spec
+        run: uv run pyinstaller --noconfirm naqlink.spec
 
       - name: Smoke test the artifact on a clean Ubuntu 22.04
         run: |
-          xvfb-run -a ./dist/localShare --smoke-test | tee smoke.log
+          xvfb-run -a ./dist/naqlink --smoke-test | tee smoke.log
           grep -q "smoke-test: window shown" smoke.log
 
       - name: Assemble Linux Portable
         shell: bash
         run: |
           mkdir -p Portable
-          cp dist/localShare Portable/
+          cp dist/naqlink Portable/
           cd Portable
-          zip -r ../localShare-linux-x64.zip .
+          zip -r ../naqlink-linux-x64.zip .
 
       - name: Generate SHA256 Checksum
         shell: bash
         run: |
-          sha256sum localShare-linux-x64.zip > checksums-linux.txt
+          sha256sum naqlink-linux-x64.zip > checksums-linux.txt
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            localShare-linux-x64.zip
+            naqlink-linux-x64.zip
             checksums-linux.txt
 
   build-macos:
@@ -178,26 +178,26 @@ jobs:
         run: uv sync --extra mdns
 
       - name: Build macOS Executable
-        run: uv run pyinstaller --noconfirm localShare.spec
+        run: uv run pyinstaller --noconfirm naqlink.spec
 
       - name: Assemble macOS Portable
         shell: bash
         run: |
           mkdir -p Portable
-          cp dist/localShare Portable/
+          cp dist/naqlink Portable/
           cd Portable
-          zip -r ../localShare-mac-x64.zip .
+          zip -r ../naqlink-mac-x64.zip .
 
       - name: Generate SHA256 Checksum
         shell: bash
         run: |
-          shasum -a 256 localShare-mac-x64.zip > checksums-macos.txt
+          shasum -a 256 naqlink-mac-x64.zip > checksums-macos.txt
 
       - name: Upload to Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            localShare-mac-x64.zip
+            naqlink-mac-x64.zip
             checksums-macos.txt
 
   publish-manifest:

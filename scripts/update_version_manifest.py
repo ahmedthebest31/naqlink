@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-INSTALLER_NAME = "localShare_Setup.exe"
+INSTALLER_NAME = "naqlink_Setup.exe"
 CHECKSUMS_NAME = "checksums-windows.txt"
 REQUIRED_ASSETS = (INSTALLER_NAME, CHECKSUMS_NAME)
 ALLOWED_HOSTS = frozenset({"github.com", "www.github.com"})
@@ -88,7 +88,7 @@ def plain_notes(notes: str) -> str:
 def build_manifest(version: str, download_url: str, notes: str) -> dict:
     notes = plain_notes(notes)
     if not notes:
-        notes = f"localShare {version}."
+        notes = f"naqlink {version}."
     return {
         "version": version,
         "direct_download_url": download_url,
