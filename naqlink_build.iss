@@ -1,5 +1,5 @@
 #define MyAppName "Naqlink"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Ahmed Samy Elkhouly"
 #define MyAppPublisherEmail "ahmedthebest31@gmail.com"
 #define MyAppURL "https://ahmedthebest31.github.io/naqlink/"
