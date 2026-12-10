@@ -72,7 +72,7 @@ from web_template import (
 )
 
 SESSION_HOURS = 12
-SERVER_NAME = "localShare"
+SERVER_NAME = "naqlink"
 
 
 class WorkerSignals(QObject):
@@ -94,7 +94,7 @@ class NullSignals:
         self.server_stopped = self._Signal()
 
 
-DEVICE_COOKIE = "localshare_device"
+DEVICE_COOKIE = "naqlink_device"
 DEVICE_NAME_MAX = 40
 
 
@@ -413,7 +413,7 @@ def create_app(
 
     def breadcrumbs(relative: str) -> list[dict]:
         """Crumbs from the share root down to the current folder."""
-        crumbs = [{"name": "localShare", "path": ""}]
+        crumbs = [{"name": "naqlink", "path": ""}]
         walked = []
         for part in relative.split("/"):
             if not part:
@@ -501,7 +501,7 @@ def create_app(
         return reserved.name
 
     state_path = (
-        Path(settings.state_dir or tempfile.gettempdir()) / "localshare-watch.json"
+        Path(settings.state_dir or tempfile.gettempdir()) / "naqlink-watch.json"
     )
     watch_store = WatchStore(state_path)
 
@@ -540,7 +540,7 @@ def create_app(
 
     def page_context(**extra) -> dict:
         context = {
-            "title": "localShare",
+            "title": "naqlink",
             "csp_nonce": new_nonce(),
             "allow_upload": app.config["ALLOW_UPLOAD"],
             "allow_delete": app.config["ALLOW_DELETE"],
@@ -604,8 +604,8 @@ def create_app(
     @app.get("/manifest.webmanifest")
     def manifest():
         payload = {
-            "name": "localShare",
-            "short_name": "localShare",
+            "name": "naqlink",
+            "short_name": "naqlink",
             "description": "Share files with anyone on your local network.",
             "start_url": "/",
             "scope": "/",
@@ -668,7 +668,7 @@ def create_app(
 
         html = render_template_string(
             LOGIN_TEMPLATE,
-            title="Sign in - localShare",
+            title="Sign in - naqlink",
             csp_nonce=new_nonce(),
             error=error,
             next_url=next_url,
@@ -849,7 +849,7 @@ def create_app(
         return {"ok": True, "name": target.name}
 
     guest_links: dict[str, dict] = {}
-    app.extensions["localshare_guest_links"] = guest_links
+    app.extensions["naqlink_guest_links"] = guest_links
     guest_lock = threading.Lock()
     guest_ttl_max = 24 * 3600
 
@@ -1209,7 +1209,7 @@ def create_app(
         ]
         html = render_template_string(
             GUEST_TEMPLATE,
-            name=os.path.basename(entry["path"]) or "localShare",
+            name=os.path.basename(entry["path"]) or "naqlink",
             is_dir=is_dir,
             rows=rows,
             file_url=url_for("guest_file", code=code, filename=entry["path"])
@@ -1242,7 +1242,7 @@ def create_app(
         response = send_file(
             archive_path,
             as_attachment=True,
-            download_name=(os.path.basename(entry["path"]) or "localShare") + ".zip",
+            download_name=(os.path.basename(entry["path"]) or "naqlink") + ".zip",
             mimetype="application/zip",
         )
         response.call_on_close(lambda: remove_quietly(archive_path))
@@ -1311,7 +1311,7 @@ def create_app(
             abort(500)
 
         log(f"[Files] Sending an archive of '{folder or '/'}' to {client_ip()}")
-        download_name = (folder.rsplit("/", 1)[-1] if folder else "localShare") + ".zip"
+        download_name = (folder.rsplit("/", 1)[-1] if folder else "naqlink") + ".zip"
         response = send_file(
             archive_path,
             as_attachment=True,
@@ -1491,7 +1491,7 @@ class ServerThread(threading.Thread):
                     return
 
         self._idle_watcher = threading.Thread(
-            target=watch, name="localShareIdle", daemon=True
+            target=watch, name="naqlinkIdle", daemon=True
         )
         self._idle_watcher.start()
 
@@ -1502,7 +1502,7 @@ class ServerThread(threading.Thread):
         from tls import ensure_certificate
 
         cert_dir = self.settings.cert_dir or os.path.join(
-            tempfile.gettempdir(), "localshare-certs"
+            tempfile.gettempdir(), "naqlink-certs"
         )
         hosts = [primary_ip, self.get_local_ip()]
         try:

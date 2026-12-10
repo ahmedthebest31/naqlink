@@ -1,4 +1,4 @@
-/* localShare dark theme.
+/* naqlink dark theme.
    Every widget the program uses is styled here, because a half-styled window
    with a dark background and default light widgets is unreadable. Checkbox and
    radio indicators are left to the system style so they keep their shape. */

@@ -598,7 +598,7 @@ HTML_TEMPLATE = """
                     <circle cx="13.5" cy="16" r="1.4" fill="#FFFFFF"/>
                     <circle cx="15" cy="11" r="1.4" fill="#FFFFFF"/>
                 </svg>
-                <span>localShare</span>
+                <span>naqlink</span>
             </span>
             <span class="header-actions">
                 <span class="status">{{ t("Online") }}</span>
@@ -822,10 +822,10 @@ HTML_TEMPLATE = """
                     var asked = null;
                     try { asked = new URLSearchParams(window.location.search).get('tv'); } catch (e) {}
                     if (asked === '1' || asked === '0') {
-                        try { localStorage.setItem('localshare-tv', asked); } catch (e) {}
+                        try { localStorage.setItem('naqlink-tv', asked); } catch (e) {}
                         return asked === '1';
                     }
-                    try { saved = localStorage.getItem('localshare-tv'); } catch (e) {}
+                    try { saved = localStorage.getItem('naqlink-tv'); } catch (e) {}
                     if (saved === '1') { return true; }
                     if (saved === '0') { return false; }
                     var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -843,7 +843,7 @@ HTML_TEMPLATE = """
                     tvBtn.addEventListener('click', function () {
                         var next = !doc.body.classList.contains('tv-mode');
                         applyTvMode(next);
-                        try { localStorage.setItem('localshare-tv', next ? '1' : '0'); } catch (e) {}
+                        try { localStorage.setItem('naqlink-tv', next ? '1' : '0'); } catch (e) {}
                     });
                 }
                 function tvFocusables() {
@@ -1325,8 +1325,8 @@ LOGIN_TEMPLATE = """
 </head>
 <body data-path="{{ current_path }}">
     <main id="main">
-        <h1>localShare</h1>
-        <p class="hint">This share is protected. Enter the password shown in the localShare window.</p>
+        <h1>naqlink</h1>
+        <p class="hint">This share is protected. Enter the password shown in the naqlink window.</p>
         <form method="post" action="{{ url_for('login') }}">
             <input type="hidden" name="next" value="{{ next_url }}">
             <label for="password">{{ t("Password") }}</label>
@@ -1403,7 +1403,7 @@ PLAYER_TEMPLATE = """
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{{ name }} - localShare</title>
+    <title>{{ name }} - naqlink</title>
     <style nonce="{{ csp_nonce }}">
         :root { color-scheme: light dark; --bg: #0F172A; --surface: #1E293B; --text: #F1F5F9;
                 --muted: #CBD5E1; --focus: #FBBF24; --link: #93C5FD; }
@@ -1476,10 +1476,10 @@ PLAYER_TEMPLATE = """
             function deviceId() {
                 if (namedDevice) { return namedDevice; }
                 var id = null;
-                try { id = localStorage.getItem('localShareDevice'); } catch (e) {}
+                try { id = localStorage.getItem('naqlinkDevice'); } catch (e) {}
                 if (!id) {
                     id = 'device-' + Math.random().toString(36).slice(2, 10);
-                    try { localStorage.setItem('localShareDevice', id); } catch (e) {}
+                    try { localStorage.setItem('naqlinkDevice', id); } catch (e) {}
                 }
                 return id;
             }
@@ -1504,7 +1504,7 @@ PLAYER_TEMPLATE = """
                         device: deviceId(),
                         position: position,
                         duration: video.duration || 0,
-                        name: document.title.replace(' - localShare', '')
+                        name: document.title.replace(' - naqlink', '')
                     })
                 }).catch(function () {});
             }
@@ -1569,7 +1569,7 @@ GUEST_TEMPLATE = """
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <title>{{ name }} - localShare</title>
+    <title>{{ name }} - naqlink</title>
     <style nonce="{{ csp_nonce }}">
         :root { color-scheme: light dark; --bg: #F8FAFC; --surface: #FFFFFF; --text: #111827;
                 --muted: #374151; --border: #E5E7EB; --btn: #1E40AF; --btn-text: #FFFFFF; --focus: #1E40AF; }
