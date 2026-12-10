@@ -111,6 +111,15 @@ The suite covers the server, the storage layer, the security helpers, the
 templates, the settings, the window and the dialogs. The window and the dialogs
 are tested headless with `QT_QPA_PLATFORM=offscreen`.
 
+## 🚀 Releasing
+
+1. Set the new version in `pyproject.toml`, `localShare_build.iss` and `version.json`. The release workflow refuses to build when the tag and those three disagree.
+2. Write the release notes in the GitHub release; they become the "what's new" text users see.
+3. Publish the release. The workflow builds Windows, Linux and macOS, smoke tests the Windows executable, packages the installer, uploads everything with checksums, and then writes `version.json` for the new tag and commits it back to main.
+4. If the release is missing `localShare_Setup.exe` or `checksums-windows.txt`, the manifest job fails instead of publishing a URL that would not work. A prerelease is skipped, so it cannot take over the update for everyone else.
+
+Nothing else has to be edited by hand, and the updater always reads a manifest that points at assets which really exist.
+
 ## 📄 License
 
 This project is licensed under the [GNU General Public License v3.0](LICENSE). Feel free to contribute, fork, or report issues.
