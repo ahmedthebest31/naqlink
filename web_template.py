@@ -541,6 +541,31 @@ HTML_TEMPLATE = """
             input[type="file"] { flex: 1; }
             .container { padding-inline: 2rem; }
         }
+        /* A phone is the client this app is built for, so a row folds instead of
+           squeezing the name: the name keeps the first line beside its icon, the
+           size and date move under it, and the row actions follow on their own
+           line. Above this width nothing changes. */
+        @media (max-width: 560px) {
+            .file-item {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.35rem;
+            }
+            .file-item + .file-item { margin-top: 0.75rem; }
+            .file-link { flex-wrap: wrap; row-gap: 0.25rem; }
+            .file-name {
+                flex: 1 1 auto;
+                word-break: break-word;
+                overflow-wrap: anywhere;
+            }
+            .file-meta {
+                flex-basis: 100%;
+                white-space: normal;
+            }
+            .row-actions { justify-content: flex-end; }
+            .file-list.grid-view .file-item { flex-direction: column; }
+            .file-list.grid-view .row-actions { justify-content: center; }
+        }
         /* Television mode: a remote sends arrow keys and Enter, the viewer sits
            far from the screen, and nothing can be read at phone size. The class
            is added by the script below for wide coarse-pointer screens or when
