@@ -18,6 +18,12 @@ ARABIC = {
     "Switch to dark mode": "التحويل إلى المظهر الداكن",
     "Switch to light mode": "التحويل إلى المظهر الفاتح",
     "Skip to content": "انتقل إلى المحتوى",
+    "Display settings": "إعدادات العرض",
+    "Show dates": "إظهار التواريخ",
+    "Show file sizes": "إظهار أحجام الملفات",
+    "Show file icons": "إظهار أيقونات الملفات",
+    "View": "طريقة العرض",
+    "Close": "إغلاق",
     # Device name card
     "Name this device": "سمِّ هذا الجهاز",
     "Give this device a name so the share can show who is connected and so a video resumes where you left it on this device.": (

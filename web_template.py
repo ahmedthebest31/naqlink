@@ -580,6 +580,10 @@ HTML_TEMPLATE = """
             .file-list:not(.grid-view) .row-actions { justify-content: flex-end; }
             .file-list.grid-view .file-item { flex-direction: column; }
             .file-list.grid-view .row-actions { justify-content: center; }
+            /* One more header control than the row can hold at this width, so the
+               actions drop under the brand instead of pushing the page sideways. */
+            .app-header-inner { flex-wrap: wrap; row-gap: 0.5rem; }
+            .header-actions { flex-wrap: wrap; justify-content: flex-end; }
         }
         /* Television mode: a remote sends arrow keys and Enter, the viewer sits
            far from the screen, and nothing can be read at phone size. The class
@@ -612,6 +616,45 @@ HTML_TEMPLATE = """
         body.tv-mode .container {
             max-width: 1400px;
         }
+        /* Display settings. The panel is a disclosure under its header button,
+           and the choices it sets are classes on <html> so the head script can
+           apply them before the first paint instead of flashing the defaults. */
+        .display-wrap { position: relative; display: inline-flex; }
+        .display-panel {
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            inset-inline-end: 0;
+            z-index: 20;
+            width: 17rem;
+            max-width: calc(100vw - 1.5rem);
+            padding: 1rem;
+            background: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            text-align: start;
+        }
+        .display-panel[hidden] { display: none; }
+        .display-panel h2 { font-size: 1rem; margin: 0 0 0.75rem; }
+        .display-choice {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            margin: 0 0 0.5rem;
+            font-weight: 500;
+            color: var(--text);
+            cursor: pointer;
+        }
+        .display-choice input { width: 1.15rem; height: 1.15rem; margin: 0; flex-shrink: 0; }
+        .display-group { border: 0; padding: 0; margin: 0.75rem 0 0; }
+        .display-group legend { font-weight: 600; padding: 0; margin-bottom: 0.35rem; }
+        .display-close { margin-top: 0.85rem; width: 100%; justify-content: center; }
+        :root.no-dates .file-date,
+        :root.no-dates .file-sep { display: none; }
+        :root.no-dates .file-meta.date-only { display: none; }
+        :root.no-sizes .file-size,
+        :root.no-sizes .file-sep { display: none; }
+        :root.no-icons .file-link .icon { display: none; }
         @media (prefers-reduced-motion: reduce) {
             * { transition: none !important; }
         }
@@ -622,6 +665,13 @@ HTML_TEMPLATE = """
             try { t = localStorage.getItem('theme'); } catch (e) {}
             if (t === 'dark' || t === 'light') {
                 document.documentElement.setAttribute('data-theme', t);
+            }
+            var display = null;
+            try { display = JSON.parse(localStorage.getItem('naqlinkDisplay') || 'null'); } catch (e) {}
+            if (display && typeof display === 'object') {
+                if (display.dates === false) { document.documentElement.classList.add('no-dates'); }
+                if (display.sizes === false) { document.documentElement.classList.add('no-sizes'); }
+                if (display.icons === false) { document.documentElement.classList.add('no-icons'); }
             }
         })();
     {% endraw %}</script>
@@ -649,6 +699,45 @@ HTML_TEMPLATE = """
                 </form>
                 {% endif %}
                 <button type="button" id="tvToggle" class="btn btn-secondary" aria-pressed="false" aria-label="{{ t('Turn on television mode') }}">{{ t("TV mode") }}</button>
+                <span class="display-wrap">
+                    <button type="button" id="displayToggle" class="btn-icon" aria-expanded="false" aria-controls="displayPanel" aria-label="{{ t('Display settings') }}">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+                            <line x1="3" y1="7" x2="21" y2="7"></line>
+                            <line x1="3" y1="12" x2="21" y2="12"></line>
+                            <line x1="3" y1="17" x2="21" y2="17"></line>
+                            <circle cx="9" cy="7" r="2.4" fill="var(--surface)"></circle>
+                            <circle cx="15" cy="12" r="2.4" fill="var(--surface)"></circle>
+                            <circle cx="8" cy="17" r="2.4" fill="var(--surface)"></circle>
+                        </svg>
+                    </button>
+                    <div class="display-panel" id="displayPanel" role="group" aria-labelledby="displayPanelTitle" hidden>
+                        <h2 id="displayPanelTitle">{{ t("Display settings") }}</h2>
+                        <label class="display-choice" for="optDates">
+                            <input type="checkbox" id="optDates" checked>
+                            <span>{{ t("Show dates") }}</span>
+                        </label>
+                        <label class="display-choice" for="optSizes">
+                            <input type="checkbox" id="optSizes" checked>
+                            <span>{{ t("Show file sizes") }}</span>
+                        </label>
+                        <label class="display-choice" for="optIcons">
+                            <input type="checkbox" id="optIcons" checked>
+                            <span>{{ t("Show file icons") }}</span>
+                        </label>
+                        <fieldset class="display-group">
+                            <legend>{{ t("View") }}</legend>
+                            <label class="display-choice" for="optList">
+                                <input type="radio" name="displayView" id="optList" value="list" checked>
+                                <span>{{ t("List view") }}</span>
+                            </label>
+                            <label class="display-choice" for="optGrid">
+                                <input type="radio" name="displayView" id="optGrid" value="grid">
+                                <span>{{ t("Grid view") }}</span>
+                            </label>
+                        </fieldset>
+                        <button type="button" class="btn btn-secondary display-close" id="displayClose">{{ t("Close") }}</button>
+                    </div>
+                </span>
                 <button type="button" id="themeToggle" class="btn-icon" aria-pressed="false" aria-label="{{ t('Switch to dark mode') }}">
                     <svg id="iconSun" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
                         <circle cx="12" cy="12" r="4"></circle>
@@ -811,21 +900,116 @@ HTML_TEMPLATE = """
 
                 var toggleView = doc.getElementById('toggleView');
                 var fileList = doc.getElementById('file-list');
-                if (toggleView && fileList) {
-                    function applyView(view) {
-                        var grid = view === 'grid';
-                        fileList.classList.toggle('grid-view', grid);
+                function currentView() {
+                    return fileList && fileList.classList.contains('grid-view') ? 'grid' : 'list';
+                }
+                function applyView(view, remember) {
+                    var grid = view === 'grid';
+                    if (fileList) { fileList.classList.toggle('grid-view', grid); }
+                    if (toggleView) {
                         toggleView.textContent = grid ? 'Grid view' : 'List view';
                         toggleView.setAttribute('aria-pressed', grid ? 'true' : 'false');
                     }
+                    var listRadio = doc.getElementById('optList');
+                    var gridRadio = doc.getElementById('optGrid');
+                    if (listRadio) { listRadio.checked = !grid; }
+                    if (gridRadio) { gridRadio.checked = grid; }
+                    if (remember) {
+                        try { localStorage.setItem('viewMode', view); } catch (e) {}
+                    }
+                }
+                if (toggleView) {
                     toggleView.addEventListener('click', function () {
-                        var isGrid = fileList.classList.contains('grid-view');
-                        applyView(isGrid ? 'list' : 'grid');
-                        try { localStorage.setItem('viewMode', isGrid ? 'list' : 'grid'); } catch (e) {}
+                        applyView(currentView() === 'grid' ? 'list' : 'grid', true);
                     });
-                    var savedView = null;
-                    try { savedView = localStorage.getItem('viewMode'); } catch (e) {}
-                    if (savedView === 'grid') { applyView('grid'); }
+                }
+                var savedView = null;
+                try { savedView = localStorage.getItem('viewMode'); } catch (e) {}
+                applyView(savedView === 'grid' ? 'grid' : 'list', false);
+
+                // Display settings: per device, in localStorage, applied without a
+                // reload. The button opens a disclosure; focus moves to the first
+                // choice, Escape closes it and puts focus back on the button.
+                var displayBtn = doc.getElementById('displayToggle');
+                var displayPanel = doc.getElementById('displayPanel');
+                if (displayBtn && displayPanel) {
+                    var DISPLAY_KEY = 'naqlinkDisplay';
+                    var display = { dates: true, sizes: true, icons: true };
+                    var savedDisplay = null;
+                    try { savedDisplay = JSON.parse(localStorage.getItem(DISPLAY_KEY) || 'null'); } catch (e) {}
+                    if (savedDisplay && typeof savedDisplay === 'object') {
+                        if (typeof savedDisplay.dates === 'boolean') { display.dates = savedDisplay.dates; }
+                        if (typeof savedDisplay.sizes === 'boolean') { display.sizes = savedDisplay.sizes; }
+                        if (typeof savedDisplay.icons === 'boolean') { display.icons = savedDisplay.icons; }
+                    }
+                    var optDates = doc.getElementById('optDates');
+                    var optSizes = doc.getElementById('optSizes');
+                    var optIcons = doc.getElementById('optIcons');
+                    function applyDisplay(remember) {
+                        var root = doc.documentElement;
+                        root.classList.toggle('no-dates', !display.dates);
+                        root.classList.toggle('no-sizes', !display.sizes);
+                        root.classList.toggle('no-icons', !display.icons);
+                        if (optDates) { optDates.checked = display.dates; }
+                        if (optSizes) { optSizes.checked = display.sizes; }
+                        if (optIcons) { optIcons.checked = display.icons; }
+                        if (remember) {
+                            try { localStorage.setItem(DISPLAY_KEY, JSON.stringify(display)); } catch (e) {}
+                        }
+                    }
+                    applyDisplay(false);
+                    function watchChoice(key, box) {
+                        if (!box) { return; }
+                        box.addEventListener('change', function () {
+                            display[key] = box.checked;
+                            applyDisplay(true);
+                        });
+                    }
+                    watchChoice('dates', optDates);
+                    watchChoice('sizes', optSizes);
+                    watchChoice('icons', optIcons);
+                    function openPanel() {
+                        displayPanel.hidden = false;
+                        displayBtn.setAttribute('aria-expanded', 'true');
+                        var first = displayPanel.querySelector('input');
+                        if (first) { first.focus(); }
+                    }
+                    function closePanel(returnFocus) {
+                        if (displayPanel.hidden) { return; }
+                        displayPanel.hidden = true;
+                        displayBtn.setAttribute('aria-expanded', 'false');
+                        if (returnFocus) { displayBtn.focus(); }
+                    }
+                    displayBtn.addEventListener('click', function () {
+                        if (displayPanel.hidden) { openPanel(); } else { closePanel(true); }
+                    });
+                    displayPanel.addEventListener('keydown', function (event) {
+                        if (event.key === 'Escape' || event.key === 'Esc') {
+                            event.preventDefault();
+                            closePanel(true);
+                        }
+                    });
+                    doc.addEventListener('click', function (event) {
+                        if (displayPanel.hidden) { return; }
+                        if (displayPanel.contains(event.target) || displayBtn.contains(event.target)) { return; }
+                        closePanel(false);
+                    });
+                    var displayClose = doc.getElementById('displayClose');
+                    if (displayClose) {
+                        displayClose.addEventListener('click', function () { closePanel(true); });
+                    }
+                    var listRadio = doc.getElementById('optList');
+                    var gridRadio = doc.getElementById('optGrid');
+                    if (listRadio) {
+                        listRadio.addEventListener('change', function () {
+                            if (listRadio.checked) { applyView('list', true); }
+                        });
+                    }
+                    if (gridRadio) {
+                        gridRadio.addEventListener('change', function () {
+                            if (gridRadio.checked) { applyView('grid', true); }
+                        });
+                    }
                 }
 
                 var themeBtn = doc.getElementById('themeToggle');
@@ -1398,14 +1582,14 @@ ROW_TEMPLATE = """
     <a class="file-link is-folder" href="{{ url_for('index', path=file.relative) }}">
         <span class="icon {{ file.icon }}" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{ icons.get(file.icon, icons['icon-file'])|safe }}</svg></span>
         <span class="file-name">{{ file.name }}</span>
-        <span class="file-meta">{{ file.modified|human_time }}</span>
+        <span class="file-meta date-only"><span class="file-date">{{ file.modified|human_time }}</span></span>
     </a>
     {% else %}
     {% set playable = file.icon in ('icon-video', 'icon-audio') %}
     <a class="file-link" href="{{ url_for('watch', filename=file.relative) if playable else url_for('download_file', filename=file.relative) }}">
         <span class="icon {{ file.icon }}" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">{{ icons.get(file.icon, icons['icon-file'])|safe }}</svg></span>
         <span class="file-name">{{ file.name }}</span>
-        <span class="file-meta">{{ file.size|human_size }} &#183; {{ file.modified|human_time }}</span>
+        <span class="file-meta"><span class="file-size">{{ file.size|human_size }}</span> <span class="file-sep" aria-hidden="true">&#183;</span> <span class="file-date">{{ file.modified|human_time }}</span></span>
     </a>
     {% endif %}
     {% if allow_delete or not file.is_dir %}
