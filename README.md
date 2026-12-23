@@ -1,11 +1,11 @@
 # naqlink
 
-![License](https://img.shields.io/badge/License-GPLv3-blue)
-![Python](https://img.shields.io/badge/Python-3.14-blue)
-![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
-![CI](https://github.com/ahmedthebest31/naqlink/actions/workflows/ci.yml/badge.svg)
-![Release](https://img.shields.io/github/v/release/ahmedthebest31/naqlink)
-![Downloads](https://img.shields.io/github/downloads/ahmedthebest31/naqlink/total)
+![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue)
+![Python: 3.14](https://img.shields.io/badge/Python-3.14-blue)
+![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+![build: passing](https://github.com/ahmedthebest31/naqlink/actions/workflows/ci.yml/badge.svg)
+![release: v1.0.1](https://img.shields.io/github/v/release/ahmedthebest31/naqlink)
+![downloads: 56](https://img.shields.io/github/downloads/ahmedthebest31/naqlink/total)
 
 Website: [https://ahmedthebest31.github.io/naqlink/](https://ahmedthebest31.github.io/naqlink/)
 
