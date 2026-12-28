@@ -5,7 +5,7 @@
 ![Platform: Windows | macOS | Linux](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![build: passing](https://github.com/ahmedthebest31/naqlink/actions/workflows/ci.yml/badge.svg)
 ![release: v1.0.1](https://img.shields.io/github/v/release/ahmedthebest31/naqlink)
-![downloads: 56](https://img.shields.io/github/downloads/ahmedthebest31/naqlink/total)
+![downloads: 63](https://img.shields.io/github/downloads/ahmedthebest31/naqlink/total)
 
 Website: [https://ahmedthebest31.github.io/naqlink/](https://ahmedthebest31.github.io/naqlink/)
 
