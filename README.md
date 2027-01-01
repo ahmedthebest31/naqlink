@@ -141,7 +141,7 @@ sudo dnf install -y mesa-libGL libxkbcommon libxkbcommon-x11 dbus-libs libxcb \
 
 ### Where settings live
 
-`config.json` in the application data folder: `%LOCALAPPDATA%\naqlink` on Windows, and the program's own folder when run from source. The program creates it the first time it runs; it is not part of the repository, because it holds your folder, your settings and the hash of your password. `activity.log` sits next to it and keeps what the window shows, rotated at half a megabyte. Both are ignored by git.
+`config.json` in the application data folder: `AppData\Roaming\naqlink` on Windows, and the program's own folder when run from source. The program creates it the first time it runs; it is not part of the repository, because it holds your folder, your settings and the hash of your password. `activity.log` sits next to it and keeps what the window shows, rotated at half a megabyte. Both are ignored by git.
 
 Delete `config.json` to go back to the defaults; the folder and the password are forgotten with it.
 
