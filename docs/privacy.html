@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>naqlink privacy policy</title>
+<meta name="description" content="What naqlink keeps on your computer, what it sends, and what leaves your network. No account, no cloud, no telemetry.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="icon.png" sizes="192x192" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="brand" href="index.html">
+      <img class="mark" src="icon.png" alt="" width="40" height="40">
+      <span class="wordmark">naqlink</span>
+    </a>
+    <nav class="header-nav" aria-label="Sections">
+      <a href="index.html">The program</a>
+      <a href="index.html#download">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+  <div class="wrap hero">
+    <p class="eyebrow">
+      <span class="pill">Privacy policy</span>
+      <span class="pill pill-quiet" dir="ltr">Updated 1 January 2027</span>
+    </p>
+    <h1>naqlink privacy policy</h1>
+    <p class="lede">naqlink turns one computer into a small file server for the network it is on. It has no
+      account, no cloud and no server of its own. This page says what it keeps on your computer, what it
+      sends, and what leaves your network.</p>
+  </div>
+
+  <section class="wrap section" id="leaves" aria-labelledby="leaves-title">
+    <h2 id="leaves-title">What leaves your network</h2>
+    <p>Nothing about your files. A device that opens the share talks to the program on your own machine, over
+      your own network, and the files move straight between the two devices. There is no relay, no cloud
+      service, no account, and no copy of them anywhere else.</p>
+    <p>The only request naqlink makes to the internet is the update check. When the program starts, and when
+      you ask for it from the Help menu, it fetches a small version file from GitHub
+      (<code>raw.githubusercontent.com</code>). On Windows, if a newer version exists, it can download the
+      installer from the GitHub release, check it against the published SHA-256, and run it. On macOS and
+      Linux it opens the release page instead. That request carries nothing about you or your files: no
+      identifier, no usage data, no file names, just a plain user agent that says
+      <code>naqlink-updater</code>. There is no telemetry, no analytics, no crash reporting, and nothing comes
+      back to the developer.</p>
+  </section>
+
+  <section class="wrap section" id="stored" aria-labelledby="stored-title">
+    <h2 id="stored-title">What is stored on your computer</h2>
+    <p>Everything naqlink saves lives in one data folder: <code>AppData\Roaming\naqlink</code> on Windows,
+      <code>~/.local/share/naqlink</code> on Linux, <code>~/Library/Application Support/naqlink</code> on
+      macOS, and the program's own folder when you run it from source.</p>
+    <ul class="plain">
+      <li><strong>config.json.</strong> The folder you share, the port and address it listens on, your upload,
+        delete, hidden-file and size settings, HTTPS on or off, the <code>.local</code> name on or off, the
+        idle timeout, the language, the theme, the window and autostart options, the version you asked it to
+        skip, and any device names you set. Your password is kept as a scrypt hash, never as the password
+        itself: scrypt with N=16384, r=8, p=1, a 16-byte random salt and a 32-byte key, with the salt stored
+        beside the hash. The file is written to a temporary copy and moved into place, so a crash cannot leave
+        it half written.</li>
+      <li><strong>activity.log.</strong> The lines the window shows. Starting and stopping the share,
+        sign-ins and failed sign-ins with the address of the device, the pages and files opened, uploads with
+        the file name and the device that sent them, deletes and renames, guest links, archive downloads, and
+        errors. It holds no file contents. Past 512 KB it becomes <code>activity.log.1</code> and a new file
+        starts.</li>
+      <li><strong>naqlink-watch.json.</strong> Where each device stopped in each video, keyed by file and by
+        device, up to 500 entries, so a phone and a TV each keep their own place.</li>
+      <li><strong>The certificate files</strong> (<code>naqlink-cert.pem</code>,
+        <code>naqlink-key.pem</code>, <code>naqlink-cert.json</code>), only if you turn on HTTPS: a
+        self-signed certificate and its private key, generated on your machine and renewed when it is close to
+        expiry or your address changes.</li>
+      <li><strong>.naqlink-id.</strong> A short random label used for the <code>.local</code> name the program
+        announces on your network.</li>
+      <li><strong>The shared folder itself</strong>, and a <code>.naqlink-tmp</code> folder inside it while a
+        folder is being zipped for download; the archive is deleted when the download finishes. Files that
+        visitors upload land in the shared folder.</li>
+    </ul>
+    <p>In memory only, gone when you close the program: which devices are connected (the name each device gave
+      and its address), sign-in sessions, guest links (they expire after at most 24 hours and all of them die
+      when the share stops), and the wrong-password lockouts.</p>
+  </section>
+
+  <section class="wrap section" id="cookies" aria-labelledby="cookies-title">
+    <h2 id="cookies-title">Cookies and connected devices</h2>
+    <p>A device that opens the share gets two cookies from your machine: one that holds the sign-in state and
+      the page's CSRF token, and one that holds the name that device chose. They stay on that device and are
+      only sent back to your share.</p>
+    <p>The window lists the devices that have opened the share, by the name the device gave and its address on
+      your network. That list is in memory. Disconnecting one blocks it until its page reloads and asks for
+      access again.</p>
+  </section>
+
+  <section class="wrap section" id="registry" aria-labelledby="registry-title">
+    <h2 id="registry-title">Windows registry</h2>
+    <p>The only thing naqlink writes outside its own folder is one entry,
+      <code>HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run\naqlink</code>, and only when you
+      turn on "start with Windows". Turning it off removes it. On Linux the same option writes
+      <code>~/.config/autostart/naqlink.desktop</code>.</p>
+  </section>
+
+  <section class="wrap section" id="removing" aria-labelledby="removing-title">
+    <h2 id="removing-title">Removing it</h2>
+    <p>Uninstall naqlink from Windows, or delete the program folder, then delete the data folder named above.
+      That removes the settings, the password hash, the activity log, the watch positions and any certificate.
+      If "start with Windows" was on, turn it off in Settings before removing the program, or delete the
+      <code>Run</code> entry yourself. Nothing else is left behind.</p>
+  </section>
+
+  <section class="wrap section" id="code" aria-labelledby="code-title">
+    <h2 id="code-title">Reading the code</h2>
+    <p>naqlink is open source under GPL-3.0, so all of this can be checked in the source:
+      <code>security.py</code> for the password hashing, <code>app_settings.py</code> for what is saved,
+      <code>main.py</code> for the data folder and the activity log, <code>server_handler.py</code> for the
+      share and the device list, and <code>update_manager.py</code> for the update check.</p>
+    <p><a href="https://github.com/ahmedthebest31/naqlink">github.com/ahmedthebest31/naqlink</a> ·
+      <a href="https://github.com/ahmedthebest31/naqlink/issues">open an issue</a></p>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <img src="icon.png" alt="" width="40" height="40" loading="lazy">
+    <div class="credit">
+      <span class="name">naqlink</span>
+      <span>Created by Ahmed Samy (@ahmedthebest31)</span>
+      <span>GNU General Public License v3.0 · <a href="https://github.com/ahmedthebest31/naqlink/blob/main/LICENSE">LICENSE</a></span>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/ahmedthebest31/naqlink">github.com/ahmedthebest31/naqlink</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
